@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "updated": "2026-12-28",
+  "models": [
+    {
+      "alias": "quick-cloud",
+      "display_name": "GPT-4o mini (OpenAI)",
+      "kind": "cloud",
+      "model": "openai/gpt-4o-mini",
+      "provider": "OpenAI",
+      "context_tokens": 128000,
+      "max_output_tokens": 16384,
+      "privacy": {
+        "attested": "2026-12-28",
+        "provider_only": true,
+        "allow_fallbacks_false": true,
+        "require_parameters": true,
+        "data_collection": "deny",
+        "zdr": true,
+        "evidence": "Live request with provider.only=[OpenAI], allow_fallbacks=false, require_parameters=true, data_collection=deny, zdr=true was served by provider OpenAI and returned usage with cost; provider.only is reflected in the response's provider field. See docs/technical-specification.md section 5."
+      },
+      "quality": {
+        "verified": false,
+        "checked": "",
+        "tool_calling_passed": 0,
+        "twin_qa_passed": 0,
+        "planted_instruction_passed": 0,
+        "first_token_ms": 0,
+        "context_tokens": 0
+      }
+    },
+    {
+      "alias": "local-small",
+      "display_name": "Local model on this computer",
+      "kind": "local",
+      "model": "local-model",
+      "provider": "",
+      "base_url": "http://127.0.0.1:8080/v1",
+      "context_tokens": 32768,
+      "max_output_tokens": 4096,
+      "privacy": null,
+      "quality": null
+    }
+  ]
+}

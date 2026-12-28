@@ -96,7 +96,7 @@ BARE      = one or more of A-Z a-z 0-9 _ . : , / - ;
 
 ### Rules
 
-1. **Revisions:** `rev` rises by at least one with every change. If a receiver does not hold `base`, it discards the delta and requests a snapshot.
+1. **Revisions:** `rev` rises by at least one with every change. If a receiver does not hold `base`, it discards the delta and requests a snapshot. The delta grammar cannot add a new top-level window (`+ parent=` needs an existing parent), so when a window opens or is retitled at the root, the sender falls back to a fresh snapshot — the same escape hatch (implemented in `services/twin/src/service/diff.rs`).
 2. **IDs:** an ID keeps its meaning while the element exists, and is not reused in that session.
 3. **Focus:** `focus` names the element receiving input. In a delta, leaving it out means no change.
 4. **Flags:** in an update, a flag turns a state on and `flag=off` turns it off.
@@ -135,6 +135,20 @@ Services talk over local Unix sockets using JSON messages, each with a `schema` 
 | Action service | Log | Log entry | Every field listed in the product specification |
 | Hermes | LLM gateway | LLM request | Chat ID, model alias |
 
+**M1 implementation notes on this table (wi-albireo-03/04/07):** the
+*Twin ← Desktop and adapters* row is live as the strict screen-change
+contract in `services/twin/src/service/receive.rs` (schema 1, unknown
+fields refused, the DSL fragment parsed by the twin's own parser); the
+*Twin → Hermes adapter* row is live as the stream channel in
+`services/twin/src/service/stream.rs` — a local socket where each
+connection is one subscribed chat receiving the current snapshot, then
+deltas, as NDJSON envelopes carrying scope, `rev` and the Twin DSL
+text, with the per-chat Chat ID binding arriving with the desktop app;
+the *Hermes → LLM gateway* row is reached through the gateway bridge
+(`hermes/gateway_bridge.py`), which translates OpenAI HTTP (including
+SSE, which v1.1.0 streams on every turn) to and from the gateway's
+schema-1 socket protocol.
+
 ### Action request and result
 
 ```
@@ -162,7 +176,7 @@ Services talk over local Unix sockets using JSON messages, each with a `schema` 
 | Acting on the computer | [MCP servers](https://hermesagent.com/docs/user-guide/features/mcp) | The action service is its only tool source; all [built-in tools](https://hermesagent.com/docs/user-guide/features/tools) are off |
 | Seeing the screen | [`pre_llm_call` hook](https://hermesagent.com/docs/user-guide/features/hooks) | An Albireo OS plugin adds the current twin to each turn |
 | Conversation control | [Local API server](https://hermesagent.com/docs/user-guide/features/api-server) | The adapter starts, streams and stops each run |
-| LLM access | Custom LLM address | Points to the LLM gateway only |
+| LLM access | Custom LLM address | Points at the gateway bridge only (`hermes/gateway_bridge.py`, wi-albireo-07): Hermes speaks OpenAI HTTP while the gateway speaks its schema-1 socket protocol, and v1.1.0 streams every turn, so the bridge translates both ways including SSE — no OpenRouter address is ever configured |
 
 Three Hermes behaviors shape this design:
 
@@ -171,6 +185,8 @@ Three Hermes behaviors shape this design:
 - **It has its own approvals and its own YOLO setting.** Neither grants anything in Albireo OS. Only the action service decides.
 
 Each chat has its own Hermes session. Hermes memory, session search, skills and scheduled jobs stay off in the MVP. Deleting a chat also deletes its Hermes session data.
+
+**Operational note — exit 75 (wi-albireo-07):** a stale Hermes gateway that still owns the host makes fresh gateways refuse to start with exit 75 (EX_TEMPFAIL, transient by design — the refusal reads "A gateway already owns this host and has not published its served set yet"). A killed run leaves such an owner behind through the spawn ledger, and every later turn then fails to start. The adapter must sweep stale gateway processes and the ledger before starting anything; `sweep_stale()` in `hermes/demo/run_demo.py` is the reference implementation.
 
 ### Staying present between requests
 
@@ -289,7 +305,7 @@ Speech recognition runs on the processor, since the virtual machine is assumed t
 
 - Twin text sent per turn: 8,000 tokens typically, 24,000 at most.
 - Delta in each action result: 1,000 tokens typically.
-- Only the newest twin snapshot stays in the conversation. Older ones are removed, or cost would grow with every turn. Milestone 1 must prove that Hermes allows this.
+- Only the newest twin snapshot stays in the conversation — **proven in Milestone 1 (wi-albireo-07, wire log in `hermes/demo/RUNLOG.md`)**. The mechanism, measured against Hermes v1.1.0: the `pre_llm_call` context that carries the twin is **ephemeral** — Hermes adds it to the current turn's request only and never stores it in the session's message list. But the CLI chat path persists each turn's `api_content` sidecar (the exact bytes sent live, injected twin included) and replays it verbatim on continuation, so old twins would accumulate there. Conversation ownership therefore lives where §3 puts it: the adapter drives turns through the **local API server**, where `/v1/runs` `conversation_history` is authoritative — the adapter resends prior turns as plain text, the plugin injects only the newest twin at call time, and the model request carries no old twin.
 - Fixed instructions come first and the twin comes last, so providers can reuse cached text.
 - Screen changes alone never call the main LLM. It runs for a user turn or when the watcher wakes it.
 - The LLM gateway counts the tokens and cost of every request, and feeds the taskbar counters.

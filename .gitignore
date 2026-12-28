@@ -4,6 +4,8 @@ target/
 # Go
 *.test
 *.out
+# the built gateway binary has the same name as its package directory
+/services/gateway/gateway
 
 # Node/JS
 node_modules/

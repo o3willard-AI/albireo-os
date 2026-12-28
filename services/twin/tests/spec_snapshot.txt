@@ -1,0 +1,6 @@
+@twin 1 rev=4182 scope=os focus=e41
+win w3 "Flights to Lisbon" app=browser rect=0,0,1400,900 focused
+  page p7 src=adapter trust=untrusted more=0,430
+    field e41 "Depart" value="12 Mar" focused
+    button e44 "Search"
+    opaque e50 rect=900,200,400,300 reason=canvas

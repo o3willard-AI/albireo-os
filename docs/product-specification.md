@@ -152,6 +152,8 @@ Wayland mostly carries finished pixels, not meaning. The twin therefore merges f
 
 The goal is full fidelity. Anything the twin cannot describe is marked `opaque` with its location, so the AI knows what it is missing.
 
+When two sources describe the same window, an app adapter's content wins over the accessibility tree's — the twin service applies that precedence (wi-albireo-03) — and the browser and terminal adapters (wi-albireo-04) are the first two to fill those slots.
+
 ### What it looks like (Proposed)
 
 ```

@@ -4,12 +4,19 @@ version = "0.1.0"
 edition = "2021"
 
 [features]
+default = ["socket"]
+# The §3 adapter contract: JSON screen-change messages over a Unix
+# socket. On by default — it is the twin service's merge slot and its
+# strictness is part of the tested surface.
+socket = ["dep:serde", "dep:serde_json"]
 # Live desktop wiring: raw AT-SPI over DBus + the GNOME Shell compositor
-# interface. Off by default so the core twin crate stays dependency-free
-# and CI-fast; `cargo build --features live` compiles the desktop path.
+# interface. Off by default so the core twin crate stays CI-fast;
+# `cargo build --features live` compiles the desktop path.
 live = ["dep:zbus"]
 
 [dependencies]
+serde = { version = "1", optional = true, features = ["derive"] }
+serde_json = { version = "1", optional = true }
 zbus = { version = "5", optional = true, features = ["blocking"] }
 
 [dev-dependencies]

@@ -1,11 +1,16 @@
 //! The twin service binary. Runs the live twin and prints the stream it
 //! would push to each subscribed chat.
 //!
-//! `twin-service --sim` (default): replays the scripted browser +
-//! terminal desktop — the same merge, scoping, fit and emission code
-//! paths the live sources feed.
+//! `twin-service --sim` — replays the scripted browser + terminal
+//! desktop: the same merge, scoping, fit and emission code paths the
+//! live sources feed.
 //!
-//! `twin-service --live` (requires `--features live`): attaches to the
+//! `twin-service --receive PATH [--window ID:APP:TITLE …]` — opens the
+//! §3 merge slot: a local Unix socket where the app adapters deliver
+//! NDJSON screen-change messages. Every accepted change is merged and
+//! the pushed stream is printed to stdout.
+//!
+//! `twin-service --live` (requires `--features live`) — attaches to the
 //! real session's accessibility bus and emits the actual desktop.
 //!
 //! Nothing is written to disk: the twin is held in memory only.
@@ -16,6 +21,10 @@ use twin::{serialize, FitParams, Message, Scope, Subscriber, TwinService};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--receive") {
+        receive_mode(&args);
+        return;
+    }
     let live = args.iter().any(|a| a == "--live");
 
     let mut service = TwinService::new();
@@ -77,6 +86,67 @@ fn main() {
     };
     let _ = writeln!(out, "{}", serialize(&msg));
     let _ = out.flush();
+}
+
+/// `--receive PATH [--window w1:browser:Flights]` — serve the §3
+/// adapter contract and print the pushed stream.
+fn receive_mode(args: &[String]) {
+    #[cfg(not(feature = "socket"))]
+    {
+        let _ = args;
+        eprintln!("twin-service: --receive needs the `socket` feature");
+        std::process::exit(2);
+    }
+    #[cfg(feature = "socket")]
+    {
+        let path = match args.iter().position(|a| a == "--receive") {
+            Some(i) => args.get(i + 1).cloned().unwrap_or_else(|| {
+                eprintln!("twin-service: --receive needs a socket path");
+                std::process::exit(2);
+            }),
+            None => unreachable!(),
+        };
+        let mut service = TwinService::new();
+        for spec in args.iter().filter(|a| a.starts_with("--window=")) {
+            // --window=w1:browser:Flights to Lisbon
+            let value = &spec["--window=".len()..];
+            let mut parts = value.splitn(3, ':');
+            let id = parts.next().unwrap_or_default();
+            let app = parts.next().unwrap_or_default();
+            let title = parts.next().unwrap_or_default();
+            let app = if app.is_empty() {
+                None
+            } else {
+                Some(app.to_string())
+            };
+            let title = if title.is_empty() {
+                None
+            } else {
+                Some(title.to_string())
+            };
+            twin::service::receive::register_window(
+                &mut service,
+                twin::WindowFrame {
+                    id: id.to_string(),
+                    title,
+                    app,
+                    rect: None,
+                    stacking: 0,
+                    focused: false,
+                    hidden: false,
+                    minimized: false,
+                    covered: false,
+                },
+            );
+        }
+        let mut sub = Subscriber::new(Scope::Os);
+        if let Err(e) =
+            twin::service::receive::serve(&mut service, &mut sub, std::path::Path::new(&path))
+        {
+            eprintln!("twin-service: receive failed: {e}");
+            std::process::exit(1);
+        }
+    }
 }
 
 fn print_message(out: &mut impl Write, m: &Message, who: &str) {

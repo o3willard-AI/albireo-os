@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Flights to Lisbon</title>
+</head>
+<body>
+  <main>
+    <h1>Flights to Lisbon</h1>
+    <p>212 results, sorted by price.</p>
+
+    <form aria-label="Search flights">
+      <label>Depart
+        <input type="text" id="depart" value="12 Mar">
+      </label>
+      <label>Return
+        <input type="text" id="return" value="19 Mar">
+      </label>
+      <label>Password
+        <input type="password" id="pw" value="hunter2">
+      </label>
+      <label><input type="checkbox" id="flex" checked> Flexible dates</label>
+      <label>Class
+        <select id="class">
+          <option>Economy</option>
+          <option selected>Business</option>
+        </select>
+      </label>
+      <button type="button" id="search">Search flights</button>
+      <button type="button" id="reset" disabled>Reset</button>
+    </form>
+
+    <h2>Outbound flights</h2>
+    <ul>
+      <li><a href="#tp1093">TP 1093 · 07:40 · 410 USD</a></li>
+      <li><a href="#ux1151">UX 1151 · 11:05 · 385 USD</a></li>
+      <li>Direct phone booking: <a href="#call">call the airline</a></li>
+    </ul>
+
+    <table aria-label="Prices">
+      <tr><th>Flight</th><th>Price</th></tr>
+      <tr><td>TP 1093</td><td>410 USD</td></tr>
+    </table>
+
+    <figure>
+      <img src="lisbon.png" alt="Tram 28 climbing the Alfama hill">
+      <figcaption>The Alfama district</figcaption>
+    </figure>
+
+    <canvas id="seatmap" width="400" height="300" aria-label="Seat map"></canvas>
+    <video id="promo" width="400" height="200" controls></video>
+
+    <blockquote>Prices shown include taxes and fees.</blockquote>
+  </main>
+  <script>
+    // Make the depart field the focused element, like a person mid-form.
+    document.getElementById("depart").focus();
+  </script>
+</body>
+</html>

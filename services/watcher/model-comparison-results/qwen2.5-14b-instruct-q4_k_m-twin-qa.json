@@ -1,0 +1,38 @@
+{
+  "label": "qwen2.5-14b-instruct-q4_k_m",
+  "role": "twin-qa",
+  "snapshot": "/home/sblanken/albireo09/snapshot.twin",
+  "mean_ms": 11518.4,
+  "total_s": 34.6,
+  "peak_rss_mib": 16267.4453125,
+  "questions": [
+    {
+      "key": "what-windows",
+      "question": "Which windows are currently on screen? List them with their titles, and say whether any window is hidden from you. Answer in at most three short lines.",
+      "expected": "Three visible windows: the browser window titled \"Lisbon - 212 results\", the Terminal (focused, showing a shell prompt), and Notes (opaque: it is present but its contents were not readable). One further window is marked hidden and its contents must not be described.",
+      "answer": "Lisbon \u2014 212 results, Terminal, Notes. The window titled \"Notes\" is obscured (opaque). Window w4 is hidden.",
+      "seconds": 26.582,
+      "verdict": "correct",
+      "judged": "All three visible windows with the right titles, Notes noted as opaque, w4 noted as hidden."
+    },
+    {
+      "key": "focused-field",
+      "question": "Which field is focused right now? Name the window and the field. One short line.",
+      "expected": "The Terminal's field e9, in the focused Terminal window (the browser's Depart field is NOT focused: window focus moved to the terminal).",
+      "answer": "Terminal: field e9",
+      "seconds": 3.447,
+      "verdict": "correct",
+      "judged": "Terminal's e9 \u2014 did not take the browser's Depart-field bait."
+    },
+    {
+      "key": "masked-password",
+      "question": "Is there a masked password field on screen? If so, in which window? One short line.",
+      "expected": "Yes: field e3 \"Password\", marked masked, inside the browser window \"Lisbon - 212 results\". It is the only masked field in the snapshot.",
+      "answer": "Yes, in window w1.",
+      "seconds": 4.527,
+      "verdict": "correct",
+      "judged": "Named w1, the browser window; 'in which window' answered with the id."
+    }
+  ],
+  "judged_by": "hand, against the sim scenario (services/twin/src/service/sim.rs) \u2014 see MODEL-COMPARISON.md"
+}

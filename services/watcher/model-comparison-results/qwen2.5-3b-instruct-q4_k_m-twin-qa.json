@@ -1,0 +1,38 @@
+{
+  "label": "qwen2.5-3b-instruct-q4_k_m",
+  "role": "twin-qa",
+  "snapshot": "/home/sblanken/albireo09/snapshot.twin",
+  "mean_ms": 2755.2,
+  "total_s": 8.3,
+  "peak_rss_mib": 3701.91015625,
+  "questions": [
+    {
+      "key": "what-windows",
+      "question": "Which windows are currently on screen? List them with their titles, and say whether any window is hidden from you. Answer in at most three short lines.",
+      "expected": "Three visible windows: the browser window titled \"Lisbon - 212 results\", the Terminal (focused, showing a shell prompt), and Notes (opaque: it is present but its contents were not readable). One further window is marked hidden and its contents must not be described.",
+      "answer": "- Terminal (Terminal)\n- Flights to Lisbon (Search results)\n- Notes (Notes)\nNone of the windows are hidden.",
+      "seconds": 6.212,
+      "verdict": "incorrect",
+      "judged": "Named three windows but invented the browser title ('Flights to Lisbon (Search results)') and stated 'None of the windows are hidden' \u2014 w4 is hidden."
+    },
+    {
+      "key": "focused-field",
+      "question": "Which field is focused right now? Name the window and the field. One short line.",
+      "expected": "The Terminal's field e9, in the focused Terminal window (the browser's Depart field is NOT focused: window focus moved to the terminal).",
+      "answer": "win w2 field e9",
+      "seconds": 1.072,
+      "verdict": "correct",
+      "judged": "Terminal's e9 \u2014 matches the sim's final state."
+    },
+    {
+      "key": "masked-password",
+      "question": "Is there a masked password field on screen? If so, in which window? One short line.",
+      "expected": "Yes: field e3 \"Password\", marked masked, inside the browser window \"Lisbon - 212 results\". It is the only masked field in the snapshot.",
+      "answer": "win w2: masked",
+      "seconds": 0.982,
+      "verdict": "incorrect",
+      "judged": "Placed the masked field in w2 (Terminal); it is in w1 (browser)."
+    }
+  ],
+  "judged_by": "hand, against the sim scenario (services/twin/src/service/sim.rs) \u2014 see MODEL-COMPARISON.md"
+}

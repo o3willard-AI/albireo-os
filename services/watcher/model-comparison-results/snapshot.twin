@@ -1,0 +1,17 @@
+@twin 1 rev=6 scope=os
+win w1 "Lisbon — 212 results" app=browser rect=0,0,1400,900
+  page p1 src=adapter trust=untrusted
+    heading h1 "Flights to Lisbon"
+    field e1 "Depart" value="14 Mar"
+    field e2 "Return" value="19 Mar"
+    field e3 "Password" masked
+    button b1 "Search flights"
+    link k1 "Advanced options"
+win w2 "Terminal" app=terminal rect=0,0,1400,900 focused
+  page q1 src=adapter more=240,0
+    term r1 "test result: ok. 49 passed"
+    term r2 "$ "
+    field e9 focused
+win w4 hidden
+win w5 "Notes" app=editor rect=0,0,1400,900
+  opaque o477 reason=no-source rect=0,0,1400,900

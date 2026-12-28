@@ -2,22 +2,46 @@
 //! DBus with `zbus`, plus the GNOME Shell compositor interface where
 //! available.
 //!
+//! Verified against the real GNOME accessibility session on the
+//! Albireo M1 VM (Ubuntu 26.04, at-spi2 via `org.a11y.Bus`):
+//!
+//! - the registry's bus name is **`org.a11y.atspi.Registry`**, and the
+//!   desktop root lives at **`/org/a11y/atspi/accessible/root`**;
+//! - the AT-SPI objects do not expose `GetChildCount`/`GetName` as
+//!   methods anymore (at-spi2's per-call accessors are gone): the
+//!   **`ChildCount` and `Name` are properties**, read through
+//!   `org.freedesktop.DBus.Properties.Get` with interface
+//!   `org.a11y.atspi.Accessible`. What remains a method on the
+//!   Accessible interface: `GetRoleName`, `GetInterfaces` and
+//!   `GetChildren`;
+//! - `GetChildren` returns `(bus name, object path)` pairs — children
+//!   are served by the owning application's own connection (`:1.x`),
+//!   and every application exports its tree under the same
+//!   `/org/a11y/atspi/accessible/…` scheme, so a node's identity is
+//!   its **(connection, path)** pair, and stable IDs hash both.
+//!
 //! This module compiles everywhere but only runs against a real
-//! session: `twin-service --live` connects to
-//! `org.a11y.Bus`, walks `org.a11y.atspi.Accessible` trees and feeds
-//! the same [`SourceEvent`] stream the simulated sources produce. The
-//! compositor layer tries `org.gnome.Shell.Eval` for stacking order;
-//! modern GNOME disables Eval by default, in which case stacking
-//! falls back to discovery order and focus comes from the AT-SPI
-//! active window — the merge, scoping and emission logic is identical
-//! either way.
+//! session: `twin-service --live` connects to `org.a11y.Bus`, walks
+//! the tree and feeds the same [`SourceEvent`] stream the simulated
+//! sources produce. The compositor layer tries `org.gnome.Shell.Eval`
+//! for stacking order; modern GNOME disables Eval by default, in
+//! which case stacking falls back to discovery order and focus comes
+//! from the AT-SPI active window — the merge, scoping and emission
+//! logic is identical either way.
 
 use crate::model::{Node, Role};
 use crate::service::{SourceEvent, WindowFrame};
 
 use zbus::blocking::connection::Builder as ConnectionBuilder;
 use zbus::blocking::{Connection, Proxy};
-use zbus::zvariant::{ObjectPath, OwnedObjectPath};
+use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+
+/// The registry's bus name on the accessibility bus.
+const REGISTRY: &str = "org.a11y.atspi.Registry";
+/// The desktop root's object path.
+const ROOT: &str = "/org/a11y/atspi/accessible/root";
+const A11Y_IFACE: &str = "org.a11y.atspi.Accessible";
+const PROPS_IFACE: &str = "org.freedesktop.DBus.Properties";
 
 /// Anything that can go wrong attaching to the desktop.
 #[derive(Debug)]
@@ -41,6 +65,16 @@ impl From<zbus::Error> for LiveError {
     }
 }
 
+/// One AT-SPI node: the (bus name, object path) pair that identifies
+/// it on the accessibility bus. `dest` is the registry for the
+/// desktop root and the owning application's connection (`:1.x`) for
+/// everything below it.
+#[derive(Clone, Debug)]
+struct NodeRef {
+    dest: String,
+    path: OwnedObjectPath,
+}
+
 /// One snapshot of the desktop as the live sources saw it.
 pub struct LiveSources {
     a11y: Connection,
@@ -57,25 +91,27 @@ impl LiveSources {
         Ok(LiveSources { a11y })
     }
 
-    /// Reads the current desktop into window records: one record per
-    /// AT-SPI window, apps grouped above them.
+    /// Reads the current desktop into window records: the registry's
+    /// root lists the applications; each application's window-typed
+    /// children become windows carrying their accessibility trees.
     pub fn poll(&self) -> Result<Vec<SourceEvent>, LiveError> {
-        let desktop = ObjectPath::try_from("/org/a11y/atspi/accessible/0").expect("static path");
+        let root = NodeRef {
+            dest: REGISTRY.to_string(),
+            path: OwnedObjectPath::try_from(ROOT).expect("static root path"),
+        };
         let mut events = Vec::new();
-        // Applications are the desktop's children; each application's
-        // window-typed children become windows.
-        for app_path in self.children(&desktop)? {
-            let app_name = self.name(&app_path);
-            for child in self.children(&app_path)? {
+        for app in self.children(&root)? {
+            let app_name = self.name(&app);
+            for child in self.children(&app)? {
                 let role = self.role_name(&child);
-                if role != "frame" && role != "window" && role != "dialog" {
+                if !matches!(role.as_str(), "frame" | "window" | "dialog") {
                     continue;
                 }
                 let title = self.name(&child);
                 let tree = self.walk(&child, 0);
-                let id = self.window_id(&child);
+                let id = stable_id('w', &child);
                 events.push(SourceEvent::Window(WindowFrame {
-                    id,
+                    id: id.clone(),
                     title: Some(title),
                     app: Some(app_name.clone()),
                     rect: None,
@@ -88,7 +124,7 @@ impl LiveSources {
                     covered: false,
                 }));
                 events.push(SourceEvent::A11yContent {
-                    window: self.window_id(&child),
+                    window: id,
                     nodes: tree,
                 });
             }
@@ -96,96 +132,109 @@ impl LiveSources {
         Ok(events)
     }
 
-    /// Stable window ID derived from the AT-SPI object path (rule 2:
-    /// the element keeps its ID while it exists).
-    fn window_id(&self, path: &ObjectPath<'_>) -> String {
-        let mut hash = 0x811c9dc5u32;
-        for b in path.as_str().bytes() {
-            hash ^= b as u32;
-            hash = hash.wrapping_mul(0x01000193);
+    /// The node's children as `(bus name, path)` pairs, one DBus call.
+    fn children(&self, node: &NodeRef) -> Result<Vec<NodeRef>, LiveError> {
+        let proxy = self.accessor(node);
+        let pairs: Vec<(String, OwnedObjectPath)> = proxy.call("GetChildren", &())?;
+        Ok(pairs
+            .into_iter()
+            .map(|(dest, path)| NodeRef { dest, path })
+            .collect())
+    }
+
+    /// The node's name — a property since at-spi2 dropped GetName:
+    /// `Properties.Get("org.a11y.atspi.Accessible", "Name")`.
+    fn name(&self, node: &NodeRef) -> String {
+        let value = self
+            .properties(node)
+            .and_then(|proxy| -> Result<OwnedValue, zbus::Error> {
+                proxy.call("Get", &(A11Y_IFACE, "Name"))
+            });
+        match value {
+            Ok(owned) => match &*owned {
+                Value::Str(name) => name.to_string(),
+                _ => String::new(),
+            },
+            Err(_) => String::new(),
         }
-        format!("w{}", hash % 900 + 100)
     }
 
-    fn accessor<'a>(&self, path: &ObjectPath<'a>) -> Proxy<'a> {
-        Proxy::new(
-            &self.a11y,
-            "org.a11y.atspi",
-            path.clone(),
-            "org.a11y.atspi.Accessible",
-        )
-        .expect("accessible proxy")
-    }
-
-    fn children(&self, path: &ObjectPath<'_>) -> Result<Vec<ObjectPath<'static>>, LiveError> {
-        let proxy = self.accessor(path);
-        let count: i32 = proxy.call("GetChildCount", &())?;
-        let mut out = Vec::new();
-        for i in 0..count {
-            let child: OwnedObjectPath = proxy.call("GetChildAtIndex", &(i,))?;
-            out.push(ObjectPath::from(child));
-        }
-        Ok(out)
-    }
-
-    fn name(&self, path: &ObjectPath<'_>) -> String {
-        let proxy = self.accessor(path);
-        proxy
-            .call::<_, _, String>("GetName", &())
-            .unwrap_or_default()
-    }
-
-    fn role_name(&self, path: &ObjectPath<'_>) -> String {
-        let proxy = self.accessor(path);
-        proxy
+    /// The node's AT-SPI role name — still a method on Accessible.
+    fn role_name(&self, node: &NodeRef) -> String {
+        self.accessor(node)
             .call::<_, _, String>("GetRoleName", &())
             .unwrap_or_default()
     }
 
-    fn interfaces(&self, path: &ObjectPath<'_>) -> Vec<String> {
-        let proxy = self.accessor(path);
-        proxy
+    /// The node's interfaces, only where the mapping needs them
+    /// (EditableText decides whether a `text` is a field).
+    fn interfaces(&self, node: &NodeRef) -> Vec<String> {
+        self.accessor(node)
             .call::<_, _, Vec<String>>("GetInterfaces", &())
             .unwrap_or_default()
+    }
+
+    fn accessor(&self, node: &NodeRef) -> Proxy<'static> {
+        Proxy::new_owned(
+            self.a11y.clone(),
+            node.dest.clone(),
+            node.path.clone(),
+            A11Y_IFACE,
+        )
+        .expect("accessible proxy")
+    }
+
+    fn properties(&self, node: &NodeRef) -> Result<Proxy<'static>, zbus::Error> {
+        Proxy::new_owned(
+            self.a11y.clone(),
+            node.dest.clone(),
+            node.path.clone(),
+            PROPS_IFACE,
+        )
     }
 
     /// Maps one AT-SPI subtree to twin nodes. States (checked,
     /// focused, …) arrive over `GetState`; for M1 the mapping covers
     /// roles and names — state wiring lands with the live-session
     /// bring-up (wi-albireo-04 adapters handle richer semantics).
-    fn walk(&self, path: &ObjectPath<'_>, depth: usize) -> Vec<Node> {
+    fn walk(&self, node: &NodeRef, depth: usize) -> Vec<Node> {
         if depth > 24 {
             return Vec::new();
         }
-        let role = self.role_name(path);
-        let name = self.name(path);
-        let interfaces = self.interfaces(path);
-        let dsl_role = map_role(&role, &interfaces);
-        let attrs = Vec::new();
-        let node = Node {
-            role: dsl_role,
-            id: self.node_id(path),
+        let role = self.role_name(node);
+        let name = self.name(node);
+        let interfaces = if role == "text" {
+            self.interfaces(node)
+        } else {
+            Vec::new()
+        };
+        let node_out = Node {
+            role: map_role(&role, &interfaces),
+            id: stable_id('e', node),
             title: if name.is_empty() { None } else { Some(name) },
-            attrs,
+            attrs: Vec::new(),
             children: self
-                .children(path)
+                .children(node)
                 .unwrap_or_default()
                 .iter()
-                .flat_map(|c| self.walk(c, depth + 1))
+                .flat_map(|child| self.walk(child, depth + 1))
                 .collect(),
         };
-        vec![node]
+        vec![node_out]
     }
+}
 
-    fn node_id(&self, path: &ObjectPath<'_>) -> String {
-        let mut hash = 0x811c9dc5u32;
-        for b in path.as_str().bytes() {
-            hash ^= b as u32;
-            hash = hash.wrapping_mul(0x01000193);
-        }
-        let letter = 'e';
-        format!("{letter}{}", hash % 900 + 100)
+/// Stable ID from the node's full identity: connection AND path (every
+/// application exports the same path scheme, so the path alone would
+/// collide across applications). Rule 2: the element keeps its ID
+/// while it exists.
+fn stable_id(prefix: char, node: &NodeRef) -> String {
+    let mut hash = 0x811c9dc5u32;
+    for byte in node.dest.as_bytes().iter().chain(node.path.as_bytes()) {
+        hash ^= u32::from(*byte);
+        hash = hash.wrapping_mul(0x01000193);
     }
+    format!("{prefix}{}", hash % 900 + 100)
 }
 
 /// AT-SPI role name → DSL role. Anything unrecognized is `opaque`:

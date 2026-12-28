@@ -32,12 +32,15 @@ mod jsonstr;
 mod model;
 mod parser;
 mod serialize;
+pub mod service;
 
 pub use apply::{apply_change, apply_delta, ApplyError};
 pub use error::TwinError;
 pub use model::{Attr, AttrValue, Change, Message, Node, Role, Scope};
 pub use parser::parse;
 pub use serialize::serialize;
+pub use service::fit::FitParams;
+pub use service::{Content, SourceEvent, Subscriber, TwinService, WindowFrame, WindowRecord};
 
 /// Encodes `s` as a quoted JSON string, the exact form a `STRING` value
 /// takes on the wire (used by tests to embed hostile text in a value).

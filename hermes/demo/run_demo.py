@@ -452,11 +452,12 @@ def main() -> int:
                       f"config base_url → bridge: {pointed}; requests through the bridge: {len(bridge_events)}"))
 
         # ── Gate 5 (confinement): Hermes itself under systemd's
-        # sandbox — the production mechanism for the connection service
-        # (ProtectSystem=strict: /usr /boot /etc read-only; the only
-        # writable path is the scratch demo dir). bwrap needs user
-        # namespaces, which this box's process tree denies; systemd
-        # --user confinement is what the OS package would ship anyway.
+        # sandbox (ProtectSystem=strict: /usr /boot /etc read-only;
+        # the only writable path is the scratch demo dir). The
+        # packaged path is the system-scope unit — see
+        # docs/confinement.md, including its Ubuntu 26.04 update:
+        # on this 24.04 lab box bwrap needs userns the box denies,
+        # but on the 26.04 target bwrap works unprivileged again.
         sd_run = shutil.which("systemd-run")
         if sd_run:
             before = len(read_model_requests())

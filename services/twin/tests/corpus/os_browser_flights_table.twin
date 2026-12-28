@@ -1,0 +1,22 @@
+@twin 1 rev=4201 scope=os focus=c9
+win w3 "Flights to Lisbon" app=browser rect=0,0,1400,900
+  page p7 src=adapter trust=untrusted
+    group g8 "Outbound flights" src=adapter
+      table c9 src=adapter
+        row r10
+          cell l11 "Flight"
+          cell l12 "Departs"
+          cell l13 "Arrives"
+          cell l14 "Price"
+        row r15
+          cell l16 "TP 1093"
+          cell l17 "07:40"
+          cell l18 "10:15"
+          cell l19 "410 USD"
+        row r20
+          cell l21 "UX 1151"
+          cell l22 "11:05"
+          cell l23 "15:15"
+          cell l24 "385 USD"
+      check c25 "Flexible dates" checked
+      button b26 "Book now" focused

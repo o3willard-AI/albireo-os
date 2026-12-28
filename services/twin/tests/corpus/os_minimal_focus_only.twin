@@ -1,0 +1,3 @@
+@twin 1 rev=4401 scope=os focus=e1
+win w1 "Prompt" rect=600,700,200,100
+  field e1 focused

@@ -1,0 +1,7 @@
+@twin 1 rev=4230 scope=app:w8 focus=c40
+win w8 "Settings" app=browser rect=200,100,1000,700
+  page p9 src=compositor
+    check c40 "Block third-party cookies" checked focused
+    check c41 "Send do-not-track requests"
+    choice c42 "Tracking protection" sel=0,1
+    button b43 "Save changes"

@@ -1,0 +1,8 @@
+@twin 1 rev=4206 scope=os
+win w9 "main.rs — VIM" app=terminal rect=900,60,480,840
+  page p8 src=adapter
+    term r10 "pub fn parse(text: &str) -> Result<Message, TwinError> {"
+    term r11 "    let mut lines = LineFeeder::new(text);"
+    term r12 "    let header = lines.next_nonblank().ok_or(TwinError::MissingHeader)?;"
+    term r13 "-- INSERT --" selected
+    text t14 "main.rs, 602 lines" src=adapter

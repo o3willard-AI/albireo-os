@@ -1,0 +1,11 @@
+@twin 1 rev=4211 scope=app:w3 focus=c9
+win w3 "Flights to Lisbon" app=browser rect=0,0,1400,900
+  page p7 src=adapter trust=untrusted
+    table c9 src=adapter
+      row r10
+        cell l11 "Flight"
+        cell l12 "Price"
+      row r13
+        cell l14 "TP 1093"
+        cell l15 "410 USD"
+    check c16 "Flexible dates" checked

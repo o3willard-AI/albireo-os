@@ -1,0 +1,8 @@
+@twin 1 rev=4311 scope=os
+win w3 "Alfama travel guide" app=browser rect=0,0,1400,900
+  page p7 src=adapter trust=untrusted
+    heading h1 "A weekend in Alfama" src=adapter
+    text t2 "The Alfama is the oldest district of Lisbon, spreading down the slope from the castle." trust=untrusted
+    text t3 "Its maze of narrow streets hides small squares, fado houses and viewpoints." trust=untrusted
+    link k4 "Continue reading" selected
+    image i5 "Miradouro das Portas do Sol" rect=200,600,400,220

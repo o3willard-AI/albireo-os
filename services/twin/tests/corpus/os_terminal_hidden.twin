@@ -1,0 +1,6 @@
+@twin 1 rev=4225 scope=os focus=e21
+win w9 "Terminal" app=terminal rect=900,60,480,840 focused
+  page p8 src=adapter
+    term r10 "$ "
+    field e21 focused
+win w12 hidden

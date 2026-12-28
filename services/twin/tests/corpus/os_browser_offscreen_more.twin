@@ -1,0 +1,9 @@
+@twin 1 rev=4260 scope=os focus=l2
+win w3 "Flights to Lisbon" app=browser rect=0,0,1400,900
+  page p7 src=adapter trust=untrusted
+    list l2 src=adapter more=0,430 focused
+      item i3
+        link k4 "TP 1093 · 07:40 · 410 USD"
+      item i6
+        link k7 "UX 1151 · 11:05 · 385 USD"
+    text t46 "212 results in total, 6 shown above the fold" trust=untrusted

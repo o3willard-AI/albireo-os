@@ -1,0 +1,7 @@
+@twin 1 rev=4371 scope=os
+win w3 "Scan viewer" app=browser rect=0,0,1400,900
+  page p7 src=ocr trust=untrusted
+    image i2 "scanned boarding pass" rect=100,100,400,560 src=ocr
+    text t3 "TAP TP 1093 12 MAR GATE 21" src=ocr conf=0.91
+    text t4 "SEAT 12A · CONFIRMED" src=ocr conf=0.78
+    button b5 "Retake scan" disabled

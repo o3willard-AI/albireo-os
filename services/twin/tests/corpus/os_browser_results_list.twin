@@ -1,0 +1,15 @@
+@twin 1 rev=4190 scope=os focus=l2
+win w3 "Flights to Lisbon" app=browser rect=0,0,1400,900
+  page p7 src=adapter trust=untrusted
+    heading h1 "Lisbon from 212 results" src=adapter
+    list l2 src=adapter more=6,0
+      item i3
+        link k4 "TP 1093 · 07:40 · 410 USD" rect=40,240,600,64
+        text t5 "Nonstop · 2h 35m · TAP Air Portugal" trust=untrusted
+      item i6
+        link k7 "UX 1151 · 11:05 · 385 USD" rect=40,320,600,64
+        text t8 "1 stop via Madrid · 5h 10m · Air Europa" trust=untrusted
+      item i9
+        link k10 "FR 5412 · 16:20 · 355 USD" rect=40,400,600,64
+        text t11 "Nonstop · 2h 40m · Ryanair" trust=untrusted
+    link k12 "Show next 10 results" selected

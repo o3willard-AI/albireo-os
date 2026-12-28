@@ -45,7 +45,7 @@ impl fmt::Display for Scope {
 
 /// The twenty roles of the DSL (spec §2). A new role needs a new version
 /// number; unknown roles are rejected at parse time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Role {
     Win,
     Page,
@@ -75,6 +75,30 @@ pub const ROLES: &[&str] = &[
 ];
 
 impl Role {
+    /// All twenty roles, in the grammar's order.
+    pub const ALL: [Role; 20] = [
+        Role::Win,
+        Role::Page,
+        Role::Group,
+        Role::Heading,
+        Role::Text,
+        Role::Link,
+        Role::Button,
+        Role::Field,
+        Role::Check,
+        Role::Choice,
+        Role::List,
+        Role::Item,
+        Role::Table,
+        Role::Row,
+        Role::Cell,
+        Role::Image,
+        Role::Menu,
+        Role::Tab,
+        Role::Term,
+        Role::Opaque,
+    ];
+
     pub fn from_name(name: &str) -> Option<Role> {
         Some(match name {
             "win" => Role::Win,
@@ -121,11 +145,17 @@ const _: () = {
     ));
 };
 
-/// The six flags are `focused`, `selected`, `checked`, `disabled`,
-/// `masked`, `hidden`. In an update a flag turns a state on and
-/// `flag=off` turns it off (rule 4) — that form parses as a `Pair` with
-/// the bare value `off`.
-///
+/// True when `name` is one of the six flags (`focused`, `selected`,
+/// `checked`, `disabled`, `masked`, `hidden`). In an update a flag
+/// turns a state on and `flag=off` turns it off (rule 4) — that form
+/// parses as a `Pair` with the bare value `off`.
+pub fn is_flag_name(name: &str) -> bool {
+    matches!(
+        name,
+        "focused" | "selected" | "checked" | "disabled" | "masked" | "hidden"
+    )
+}
+
 /// One attribute as written: a bare word (the six flags, or an unknown
 /// word tolerated per rule 10) or a `key=value` pair.
 #[derive(Debug, Clone, PartialEq, Eq)]

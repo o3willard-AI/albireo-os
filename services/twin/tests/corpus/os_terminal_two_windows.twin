@@ -1,0 +1,11 @@
+@twin 1 rev=4283 scope=os focus=e21
+win w9 "Terminal" app=terminal rect=900,60,480,380 focused
+  page p8 src=adapter
+    term r10 "$ cargo test"
+    term r11 "test result: ok. 33 passed; 0 failed" selected
+    field e21 focused
+win w10 "Terminal" app=terminal rect=900,460,480,440
+  page p11 src=adapter
+    term r12 "$ docker compose up -d"
+    term r13 "Container spindle-db started"
+    term r14 "$ " src=adapter

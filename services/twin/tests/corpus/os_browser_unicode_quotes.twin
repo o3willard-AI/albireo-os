@@ -1,0 +1,7 @@
+@twin 1 rev=4291 scope=os focus=e41
+win w3 "Flights to \"Lisbon\" — the good stuff" app=browser rect=0,0,1400,900
+  page p7 src=adapter trust=untrusted
+    heading h1 "Preços «baratos»: 355 € e mais" src=adapter
+    field e41 "Pesquisar" value="São Paulo — GRU" focused
+    text t46 "Café ☕ 1,20 € · Açaí 🍧 4,90 €" trust=untrusted
+    text t47 "He said \"book it now\" and hit tab\tthen enter" trust=untrusted

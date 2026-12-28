@@ -1,0 +1,7 @@
+@twin 1 rev=4233 scope=os
+win w9 "Terminal" app=terminal rect=900,60,480,840
+  tab b2 "cargo build" selected src=compositor
+  tab b3 "htop" src=compositor
+  page p8 src=adapter
+    term r10 "$ cargo test"
+    term r11 "test result: ok. 33 passed" selected

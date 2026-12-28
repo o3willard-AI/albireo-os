@@ -1,0 +1,10 @@
+@twin 1 rev=4301 scope=os focus=e42
+win w3 "Hotel booking" app=browser rect=0,0,1400,900
+  page p7 src=adapter trust=untrusted
+    group g2 "Guest details" src=adapter
+      field e41 "Full name" value="Ana Silva"
+      field e42 "Card number" value="4111 1111 1111 1111" focused
+      field e43 "Card PIN" masked
+      check c44 "Remember this card" disabled
+      button b45 "Pay 410 USD" disabled
+      text t46 "Card number looks wrong" trust=untrusted conf=0.88

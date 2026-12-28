@@ -1,0 +1,8 @@
+@twin 1 rev=4280 scope=app:w3 focus=e41
+win w3 "Flights to Lisbon" app=browser rect=0,0,1400,900 focused
+  page p7 src=adapter trust=untrusted
+    group g2 "Search form" src=adapter
+      field e41 "Depart" value="12 Mar" focused
+      field e42 "Return" value="19 Mar"
+      button b44 "Search flights" disabled
+      link k45 "Advanced options"

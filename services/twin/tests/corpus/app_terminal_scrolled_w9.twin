@@ -1,0 +1,7 @@
+@twin 1 rev=4222 scope=app:w9 focus=e21
+win w9 "Terminal" app=terminal rect=900,60,480,840
+  page p8 src=adapter
+    term r10 "build log tail" src=adapter more=240,0
+    term r11 "warning: 2 warnings emitted"
+    term r12 "$ " src=adapter
+    field e21 focused

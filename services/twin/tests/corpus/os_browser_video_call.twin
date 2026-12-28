@@ -1,0 +1,8 @@
+@twin 1 rev=4282 scope=os focus=b42
+win w4 "Video call with mum" app=browser rect=100,60,1200,780
+  page p5 src=adapter trust=untrusted
+    opaque e50 rect=120,80,1160,520 reason=video
+    field e41 "Say something…" focused
+    button b42 "Mute"
+    button b43 "Hang up"
+    text t44 "Grandma joined 4 minutes ago" trust=untrusted

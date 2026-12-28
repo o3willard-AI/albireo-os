@@ -1,0 +1,26 @@
+@twin 1 rev=4391 scope=os focus=e91
+win w3 "Kitchen sink" app=browser rect=0,0,1400,900 focused
+  menu m2 "File Edit View" src=compositor
+  tab b3 "Main" selected src=compositor
+  page p7 src=adapter trust=untrusted
+    heading h10 "Everything, everywhere" src=adapter
+    text t11 "a paragraph of untrusted text" trust=untrusted
+    link k12 "a link"
+    button b13 "a button" disabled
+    field e14 "a field" value=typed
+    field e15 masked
+    check c16 "a checkbox" checked
+    choice c17 "a choice" sel=0,1
+    list l18 src=adapter
+      item i19 "an item"
+    table c20 src=adapter
+      row r21
+        cell l22 "a cell"
+    image i23 "an image" rect=0,0,64,64
+    group g24 "a group" src=adapter
+      text t25 "grouped text"
+    opaque e50 rect=10,10,100,100 reason=canvas
+win w9 "Terminal" app=terminal rect=900,60,480,840
+  page p8 src=adapter
+    term r26 "a terminal line" src=adapter
+    field e91 focused

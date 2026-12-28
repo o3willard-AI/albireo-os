@@ -1,0 +1,7 @@
+@twin 1 rev=4331 scope=os focus=b62
+win w14 "Notifications" rect=1000,60,380,160
+  page p15 src=compositor
+    group g16 "Messages" src=compositor
+      text t17 "Mum: call me when you land ✈️" trust=untrusted
+      button b62 "Reply" focused
+      button b63 "Dismiss"

@@ -1,0 +1,14 @@
+# Rust
+target/
+
+# Go
+*.test
+*.out
+
+# Node/JS
+node_modules/
+
+# misc
+.DS_Store
+*.log
+.env

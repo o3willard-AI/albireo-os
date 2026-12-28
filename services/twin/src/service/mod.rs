@@ -28,6 +28,7 @@ pub mod live;
 #[cfg(feature = "socket")]
 pub mod receive;
 pub mod sim;
+pub mod stream;
 
 /// The compositor layer: windows, position, stacking, focus.
 #[derive(Debug, Clone, PartialEq, Eq)]

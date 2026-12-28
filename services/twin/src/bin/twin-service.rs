@@ -25,6 +25,10 @@ fn main() {
         receive_mode(&args);
         return;
     }
+    if args.iter().any(|a| a == "--stream") {
+        stream_mode(&args);
+        return;
+    }
     let live = args.iter().any(|a| a == "--live");
 
     let mut service = TwinService::new();
@@ -147,6 +151,50 @@ fn receive_mode(args: &[String]) {
             std::process::exit(1);
         }
     }
+}
+
+/// `--stream PATH` — the §3 Twin → Hermes channel: each connection is
+/// one subscribed chat receiving the current snapshot, then deltas, as
+/// NDJSON envelopes. The desktop timeline is gated by stdin: one line
+/// ("next") applies the next scripted batch, so a demo (or a desktop
+/// event source) controls exactly when the screen changes.
+fn stream_mode(args: &[String]) {
+    let path = match args.iter().position(|a| a == "--stream") {
+        Some(i) => args.get(i + 1).cloned().unwrap_or_else(|| {
+            eprintln!("twin-service: --stream needs a socket path");
+            std::process::exit(2);
+        }),
+        None => unreachable!(),
+    };
+    use std::io::BufRead;
+    use std::sync::mpsc;
+    let (tx, rx) = mpsc::channel();
+    let batches = std::thread::spawn(move || {
+        let mut scenario = twin::service::sim::scenario().into_iter();
+        let stdin = std::io::stdin();
+        for line in stdin.lock().lines() {
+            let line = match line {
+                Ok(l) => l,
+                Err(_) => break,
+            };
+            if line.trim() == "quit" {
+                break;
+            }
+            match scenario.next() {
+                Some(batch) => {
+                    if tx.send(batch).is_err() {
+                        break;
+                    }
+                }
+                None => break, // the scripted desktop is exhausted
+            }
+        }
+    });
+    if let Err(e) = twin::service::stream::serve_gated(std::path::Path::new(&path), rx) {
+        eprintln!("twin-service: stream failed: {e}");
+        std::process::exit(1);
+    }
+    let _ = batches.join();
 }
 
 fn print_message(out: &mut impl Write, m: &Message, who: &str) {

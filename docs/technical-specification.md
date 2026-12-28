@@ -167,7 +167,7 @@ Services talk over local Unix sockets using JSON messages, each with a `schema` 
 Three Hermes behaviors shape this design:
 
 - **The hook runs once per turn**, before any tools are used. Each action result must therefore carry the latest delta, or the AI works from an old screen.
-- **Its default terminal has [no isolation](https://hermesagent.com/docs/user-guide/security).** Switching tools off in its settings is not enough, so the operating system must confine it as well.
+- **Its default terminal has [no isolation](https://hermesagent.com/docs/user-guide/security).** Switching tools off in its settings is not enough, so the operating system must confine it as well. The verified confinement options, the lab's namespace findings, and the packaged unit Albireo ships are documented in [confinement.md](confinement.md) (wi-albireo-10).
 - **It has its own approvals and its own YOLO setting.** Neither grants anything in Albireo OS. Only the action service decides.
 
 Each chat has its own Hermes session. Hermes memory, session search, skills and scheduled jobs stay off in the MVP. Deleting a chat also deletes its Hermes session data.

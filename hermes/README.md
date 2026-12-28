@@ -49,9 +49,14 @@ Three layers:
   confine the process. The demo runs a full turn under
   `systemd-run --user --property=ProtectSystem=strict` (the packaged
   service mechanism): the turn completes while `/etc` writes are
-  refused. (bwrap needs user namespaces, which this machine's process
-  tree denies — verified — so systemd confinement is the recorded
-  path.)
+  refused. **Precision note (wi-albireo-10):** under `--user` the
+  mount-namespace directives silently degrade on this box (the user
+  manager cannot create mount namespaces without unprivileged userns,
+  which Ubuntu's AppArmor restricts), and the `/etc` refusal in this
+  demo's log was Unix DAC at work, not ProtectSystem. The verified
+  packaged path — a **system-scope** unit with a dedicated account,
+  where every directive applies — is documented, with verbatim
+  outputs, in [docs/confinement.md](../docs/confinement.md).
 Proof: the mock model's request log shows `tools: null` on **every**
 request, and the plugin log shows the hooks loaded and invoked.
 

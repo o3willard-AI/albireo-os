@@ -10,9 +10,12 @@ confinement Albireo ships.
 machine** — the lab box: Ubuntu 24.04.4 LTS (Noble), kernel
 6.8.0-149-generic, systemd 255 (255.4-1ubuntu8.18), bubblewrap
 0.9.0-1ubuntu0.3, AppArmor module loaded (117 profiles, 24 enforcing).
-Ubuntu 26.04 carries the same default the findings hinge on (§2), so
-the conclusion transfers; the doc flags the one 26.04-specific check
-to repeat at bring-up.
+The §2 findings were measured on that 24.04 box and were
+version-specific: **the 26.04 bring-up check has now been run on the
+Albireo M1 VM, and it changes the bwrap conclusion — see
+[§2.5, the 26.04 update](#25-the-ubuntu-2604-update-verified).**
+Everything else (the systemd scope analysis, the packaged unit) stands
+as written.
 
 ---
 
@@ -23,7 +26,8 @@ to repeat at bring-up.
 | Isolates | filesystem mounts (ro/tmpfs/passthrough), done via a **user namespace + mount namespace** | mount-namespace options (ProtectSystem/ProtectHome/PrivateTmp/PrivateDevices) + privilege options (NoNewPrivileges, CapabilityBoundingSet) + network (RestrictAddressFamilies, IPAddressDeny/Allow) + syscall filter (SystemCallFilter) | whatever the caller builds; same userns requirement as bwrap when unprivileged |
 | Needs privileges? | no — but needs **unprivileged user namespaces**, which Ubuntu restricts (§2) | works unprivileged **only in system scope**; in `--user` scope the mount-namespace options silently degrade (§3) | yes for mount namespaces; user namespaces restricted like bwrap |
 | What it does NOT isolate | network, processes, syscalls; anything not explicitly bind-mounted | (see §5 — network by default, same-user processes, whole-filesystem reads) | same as bwrap, depends on the caller |
-| Ubuntu 24.04/26.04 availability | raw `bwrap` fails for unconfined binaries by default (§2); works only for binaries with an AppArmor profile that grants `userns` (flatpak does) | **ships with systemd**, fully functional in system scope — verified below (§3, §4) | `unshare -Ur` fails like bwrap (§2); root works |
+| Ubuntu 24.04 availability (measured) | raw `bwrap` fails for unconfined binaries by default (§2); works only for binaries with an AppArmor profile that grants `userns` (flatpak does) | **ships with systemd**, fully functional in system scope — verified below (§3, §4) | `unshare -Ur` fails like bwrap (§2); root works |
+| Ubuntu 26.04 availability (measured, §2.5) | **bwrap works unprivileged** — 26.04 ships userns-granting profiles for it; raw `unshare` still blocked | unchanged — **ships with systemd**, fully functional in system scope (§3, §4) | unchanged — `unshare -Ur` still blocked; root works |
 
 ## 2. The namespaces finding (verified)
 
@@ -84,13 +88,70 @@ lxc-usernsexec
 unprivileged_userns
 ```
 
-So on this box (and stock 24.04/26.04): flatpak works, raw bwrap does
+So on this box (and stock 24.04): flatpak works, raw bwrap does
 not. A packaged bwrap path would need an allow-profile in
 `/etc/apparmor.d/bwrap` — extra policy shipped outside our package,
 in the kernel's security database, which we would then have to keep in
-sync with the AppArmor userspace. The 26.04 bring-up check: re-run the
-`sysctl` above and one `bwrap --ro-bind / / true`; if Ubuntu flips the
-default or ships a bwrap profile, this doc's trade-off shifts.
+sync with the AppArmor userspace. The 26.04 bring-up check this section
+called for has now been run: Ubuntu did ship the profile, and
+**[§2.5](#25-the-ubuntu-2604-update-verified) records the corrected
+conclusion.**
+
+## 2.5. The Ubuntu 26.04 update (verified)
+
+> **26.04 correction.** The 24.04 conclusion above — "unprivileged
+> bwrap is denied, so systemd system-scope is the only viable
+> confinement" — was version-specific. Re-run on the Albireo M1 VM
+> (Ubuntu 26.04.1 LTS, the Albireo target), as this document
+> prescribed at bring-up:
+
+```console
+$ sysctl kernel.apparmor_restrict_unprivileged_userns
+kernel.apparmor_restrict_unprivileged_userns = 1        # same as 24.04
+
+$ unshare -Ur true
+unshare: write failed /proc/self/uid_map: Operation not permitted   # exit 1 — raw userns still blocked
+
+$ bwrap --unshare-user --ro-bind / / --uid 0 --gid 0 -- /bin/true
+$ echo $?
+0                                                      # bwrap CAN create the userns
+
+$ bwrap --unshare-all --ro-bind / / -- /bin/true
+$ echo $?
+0
+```
+
+(as uid 1000, unprivileged; run on `albireo@192.168.101.122`)
+
+**Why it works:** 26.04 ships the userns-granting AppArmor profiles
+this document said a packaged bwrap path would need. On disk:
+
+```console
+$ ls /etc/apparmor.d/ | grep -iE 'bwrap|userns'
+bwrap-userns-restrict
+glycin.bwrap
+lxc-usernsexec
+unprivileged_userns
+```
+
+and loaded (`sudo aa-status`): `bwrap`, `unpriv_bwrap`,
+`:glycin:bwrap`, `/usr/bin/papers//bwrap_trans`,
+`unprivileged_userns`, `lxc-usernsexec`. The shipped
+`bwrap-userns-restrict` profile states its own intent: bwrap is
+allowed user namespaces and capabilities inside them, **but its
+children get no capabilities**, so bwrap cannot be used to bypass the
+restriction arbitrarily — the raw `unshare` denial above is exactly
+that boundary, intact.
+
+**Corrected conclusion for 26.04 (Albireo's target):** both
+**bwrap** (unprivileged user namespaces, via Ubuntu's shipped profile)
+and **systemd system-scope sandboxing** are viable confinement
+mechanisms. The packaged unit in §4 stays the documented path (it
+adds the network lock, syscall filter and dedicated account in one
+service unit); bwrap is no longer unavailable, and a bwrap-based
+confinement is a workable alternative where a unit is not. The rest of
+the 24.04 analysis above — the AppArmor mechanism, the systemd scope
+behavior, the network tests — is unchanged by this.
 
 ## 3. The systemd scope finding (verified)
 

@@ -181,7 +181,7 @@ schema-1 socket protocol.
 Three Hermes behaviors shape this design:
 
 - **The hook runs once per turn**, before any tools are used. Each action result must therefore carry the latest delta, or the AI works from an old screen.
-- **Its default terminal has [no isolation](https://hermesagent.com/docs/user-guide/security).** Switching tools off in its settings is not enough, so the operating system must confine it as well. The verified confinement options, the lab's namespace findings, and the packaged unit Albireo ships are documented in [confinement.md](confinement.md) (wi-albireo-10).
+- **Its default terminal has [no isolation](https://hermesagent.com/docs/user-guide/security).** Switching tools off in its settings is not enough, so the operating system must confine it as well. The verified confinement options, the lab's namespace findings, and the packaged unit Albireo ships are documented in [confinement.md](confinement.md) (wi-albireo-10, updated for Ubuntu 26.04 in wi-albireo-10-followup: on 26.04 unprivileged bwrap works again via Ubuntu's shipped userns profiles — both bwrap and the systemd system-scope unit are viable; the unit stays the packaged path).
 - **It has its own approvals and its own YOLO setting.** Neither grants anything in Albireo OS. Only the action service decides.
 
 Each chat has its own Hermes session. Hermes memory, session search, skills and scheduled jobs stay off in the MVP. Deleting a chat also deletes its Hermes session data.

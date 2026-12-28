@@ -37,8 +37,8 @@ pub mod service;
 pub use apply::{apply_change, apply_delta, ApplyError};
 pub use error::TwinError;
 pub use model::{Attr, AttrValue, Change, Message, Node, Role, Scope};
-pub use parser::parse;
-pub use serialize::serialize;
+pub use parser::{parse, parse_nodes};
+pub use serialize::{serialize, serialize_nodes};
 pub use service::fit::FitParams;
 pub use service::{Content, SourceEvent, Subscriber, TwinService, WindowFrame, WindowRecord};
 

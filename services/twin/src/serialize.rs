@@ -47,6 +47,17 @@ pub fn serialize(message: &Message) -> String {
     out
 }
 
+/// Serializes a **fragment**: node lines only, no header — the form an
+/// app adapter emits for one window's content. Inverse of
+/// [`crate::parse_nodes`].
+pub fn serialize_nodes(nodes: &[Node]) -> String {
+    let mut out = String::new();
+    for node in nodes {
+        write_node(&mut out, node, 0);
+    }
+    out
+}
+
 fn write_change(out: &mut String, change: &Change) {
     match change {
         Change::Update { id, attrs } => {

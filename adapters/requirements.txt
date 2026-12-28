@@ -1,0 +1,6 @@
+# Adapter runtime dependencies (wi-albireo-04)
+pyte==0.8.2          # terminal emulator: renders the pty into visible lines + scrolled history
+websockets>=12       # CDP transport: the Chrome DevTools Protocol speaks JSON over websockets
+
+# Test-time only (fetches a real Chromium for the CDP tests):
+#   pip install pytest playwright && python -m playwright install chromium

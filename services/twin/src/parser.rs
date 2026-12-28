@@ -32,6 +32,26 @@ pub fn parse(text: &str) -> Result<Message, TwinError> {
     Ok(message)
 }
 
+/// Parses a DSL **fragment**: node lines only, no header — the form an
+/// app adapter emits for one window's content (`page …`, `term …`, …).
+/// The same strictness applies: valid roles, valid IDs, JSON strings,
+/// two-space indents that never skip a level.
+pub fn parse_nodes(text: &str) -> Result<Vec<Node>, TwinError> {
+    let mut lines = LineFeeder::new(text);
+    let mut roots = Vec::new();
+    let mut stack: Vec<Node> = Vec::new();
+    let mut last_level: Option<usize> = None;
+    while let Some(line) = lines.next_raw() {
+        let level = indent_level(&line).ok_or(TwinError::BadIndent { line: line.no })?;
+        check_level(level, last_level, line.no)?;
+        let node = parse_node(&line, level)?;
+        last_level = Some(level);
+        push_node(node, level, &mut stack, &mut roots);
+    }
+    close_all(&mut stack, &mut roots);
+    Ok(roots)
+}
+
 // ── line feeder ───────────────────────────────────────────────────────
 
 /// A line with its 1-based number (for error messages).

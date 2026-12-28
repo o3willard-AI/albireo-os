@@ -25,6 +25,8 @@ pub mod diff;
 pub mod fit;
 #[cfg(feature = "live")]
 pub mod live;
+#[cfg(feature = "socket")]
+pub mod receive;
 pub mod sim;
 
 /// The compositor layer: windows, position, stacking, focus.

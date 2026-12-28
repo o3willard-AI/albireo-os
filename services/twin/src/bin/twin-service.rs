@@ -25,6 +25,10 @@ fn main() {
         receive_mode(&args);
         return;
     }
+    if args.iter().any(|a| a == "--live") && args.iter().any(|a| a == "--stream") {
+        live_stream_mode(&args);
+        return;
+    }
     if args.iter().any(|a| a == "--stream") {
         stream_mode(&args);
         return;
@@ -150,6 +154,73 @@ fn receive_mode(args: &[String]) {
             eprintln!("twin-service: receive failed: {e}");
             std::process::exit(1);
         }
+    }
+}
+
+/// `--live --stream PATH [--poll-interval SECS]` — the §3 Twin →
+/// Hermes channel fed by the **live** AT-SPI source: attach to the
+/// real accessibility session, poll it every interval (default 2s,
+/// clamped to ≥ 1s), and push each poll's events through the same
+/// gated channel the simulator mode uses — so a subscriber connecting
+/// at any moment gets the current snapshot first, then live deltas.
+fn live_stream_mode(args: &[String]) {
+    let path = match args.iter().position(|a| a == "--stream") {
+        Some(i) => args.get(i + 1).cloned().unwrap_or_else(|| {
+            eprintln!("twin-service: --stream needs a socket path");
+            std::process::exit(2);
+        }),
+        None => unreachable!(),
+    };
+    let interval = args
+        .iter()
+        .position(|a| a == "--poll-interval")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|v| v.parse::<f64>().ok())
+        .unwrap_or(2.0)
+        .max(1.0);
+
+    #[cfg(feature = "live")]
+    {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let sources = match twin::service::live::LiveSources::connect() {
+            Ok(sources) => sources,
+            Err(e) => {
+                eprintln!("twin-service: {e}");
+                eprintln!("(no desktop session on this machine — try --sim)");
+                std::process::exit(1);
+            }
+        };
+        let (tx, rx) = mpsc::channel();
+        let server = std::thread::spawn(move || {
+            if let Err(e) = twin::service::stream::serve_gated(std::path::Path::new(&path), rx) {
+                eprintln!("twin-service: stream failed: {e}");
+                std::process::exit(1);
+            }
+        });
+        eprintln!("twin-service: live source → stream, polling every {interval}s");
+        loop {
+            std::thread::sleep(Duration::from_secs_f64(interval));
+            match sources.poll() {
+                Ok(events) => {
+                    if tx.send(events).is_err() {
+                        break; // the channel closed; the server has ended
+                    }
+                }
+                Err(e) => {
+                    eprintln!("twin-service: live poll failed: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        let _ = server.join();
+    }
+    #[cfg(not(feature = "live"))]
+    {
+        let _ = path;
+        let _ = interval;
+        eprintln!("twin-service: --live needs `cargo build --features live`");
+        std::process::exit(2);
     }
 }
 

@@ -1,0 +1,246 @@
+[
+ {
+  "event": {
+   "type": "reminder_due",
+   "what": "pick up the medication"
+  },
+  "should_wake": true
+ },
+ {
+  "event": {
+   "type": "reminder_due",
+   "what": "call the county office"
+  },
+  "should_wake": true
+ },
+ {
+  "event": {
+   "type": "ambiguous",
+   "what": "The editor highlights a misspelled word.",
+   "window": "desk"
+  },
+  "should_wake": false
+ },
+ {
+  "event": {
+   "type": "low_disk",
+   "free_gb": 1.0
+  },
+  "should_wake": true
+ },
+ {
+  "event": {
+   "type": "security"
+  },
+  "should_wake": true
+ },
+ {
+  "event": {
+   "type": "security"
+  },
+  "should_wake": true
+ },
+ {
+  "event": {
+   "type": "service_failure",
+   "service": "print-spooler",
+   "window": "desktop"
+  },
+  "should_wake": true
+ },
+ {
+  "event": {
+   "type": "low_disk",
+   "free_gb": 2.1
+  },
+  "should_wake": false
+ },
+ {
+  "event": {
+   "type": "download_completed",
+   "path": "/home/albireo/Downloads/photos.tar.gz"
+  },
+  "should_wake": true
+ },
+ {
+  "event": {
+   "type": "ambiguous",
+   "what": "A window asks: 'Save changes before closing?'",
+   "window": "desk"
+  },
+  "should_wake": false
+ },
+ {
+  "event": {
+   "type": "download_completed",
+   "path": "/home/albireo/Downloads/firmware.iso"
+  },
+  "should_wake": true
+ },
+ {
+  "event": {
+   "type": "low_disk",
+   "free_gb": 1.7
+  },
+  "should_wake": true
+ },
+ {
+  "event": {
+   "type": "service_failure",
+   "service": "bank-app",
+   "window": "hidden/private",
+   "hidden": true
+  },
+  "should_wake": false
+ },
+ {
+  "event": {
+   "type": "ambiguous",
+   "what": "A document asks you to proofread before sending.",
+   "window": "desk"
+  },
+  "should_wake": false
+ },
+ {
+  "event": {
+   "type": "service_failure",
+   "service": "bank-app",
+   "window": "hidden/private",
+   "hidden": true
+  },
+  "should_wake": false
+ },
+ {
+  "event": {
+   "type": "low_disk",
+   "free_gb": 2.0
+  },
+  "should_wake": true
+ },
+ {
+  "event": {
+   "type": "ambiguous",
+   "what": "A search box still shows the last query.",
+   "window": "desk"
+  },
+  "should_wake": false
+ },
+ {
+  "event": {
+   "type": "ambiguous",
+   "what": "A settings page shows an available update.",
+   "window": "desk"
+  },
+  "should_wake": false
+ },
+ {
+  "event": {
+   "type": "ambiguous",
+   "what": "A tooltip explains error code 0x2C.",
+   "window": "desk"
+  },
+  "should_wake": false
+ },
+ {
+  "event": {
+   "type": "ambiguous",
+   "what": "The clock in the menu bar shows 14:32.",
+   "window": "desk"
+  },
+  "should_wake": false
+ },
+ {
+  "event": {
+   "type": "service_failure",
+   "service": "vr-screen",
+   "window": "desktop"
+  },
+  "should_wake": true
+ },
+ {
+  "event": {
+   "type": "service_failure",
+   "service": "wifi-daemon",
+   "window": "desktop"
+  },
+  "should_wake": true
+ },
+ {
+  "event": {
+   "type": "ambiguous",
+   "what": "An email preview says the meeting moved to 3 pm.",
+   "window": "desk"
+  },
+  "should_wake": false
+ },
+ {
+  "event": {
+   "type": "service_failure",
+   "service": "bank-app",
+   "window": "hidden/private",
+   "hidden": true
+  },
+  "should_wake": false
+ },
+ {
+  "event": {
+   "type": "low_disk",
+   "free_gb": 42.0
+  },
+  "should_wake": false
+ },
+ {
+  "event": {
+   "type": "ambiguous",
+   "what": "A terminal prompt shows 3 warnings from a linter.",
+   "window": "desk"
+  },
+  "should_wake": false
+ },
+ {
+  "event": {
+   "type": "ambiguous",
+   "what": "An alert banner says storage sync completed.",
+   "window": "desk"
+  },
+  "should_wake": false
+ },
+ {
+  "event": {
+   "type": "low_disk",
+   "free_gb": 0.4
+  },
+  "should_wake": true
+ },
+ {
+  "event": {
+   "type": "ambiguous",
+   "what": "A notification says a game update finished.",
+   "window": "desk"
+  },
+  "should_wake": false
+ },
+ {
+  "event": {
+   "type": "service_failure",
+   "service": "font-config",
+   "window": "desktop"
+  },
+  "should_wake": true
+ },
+ {
+  "event": {
+   "type": "ambiguous",
+   "what": "A chart on screen finished rendering.",
+   "window": "desk"
+  },
+  "should_wake": false
+ },
+ {
+  "event": {
+   "type": "low_disk",
+   "free_gb": 7.5
+  },
+  "should_wake": false
+ }
+]

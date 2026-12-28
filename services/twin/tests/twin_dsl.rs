@@ -5,7 +5,7 @@
 //! `docs/technical-specification.md` §2; `byte_identity.rs` proves the
 //! product spec's own samples survive parse → serialize byte-identically.
 
-use twin::{Attr, AttrValue, Change, Message, Role, Scope, TwinError, parse, serialize};
+use twin::{parse, serialize, Attr, AttrValue, Change, Message, Role, Scope, TwinError};
 
 /// The product spec's own sample snapshot (verbatim).
 const SPEC_SNAPSHOT: &str = "\

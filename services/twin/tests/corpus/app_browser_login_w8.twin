@@ -1,0 +1,7 @@
+@twin 1 rev=4240 scope=app:w8 focus=e31
+win w8 "Account sign-in" app=browser rect=300,200,800,500
+  page p9 src=adapter trust=untrusted
+    field e30 "Email" value="ana@example.org"
+    field e31 masked focused
+    button b32 "Sign in"
+    link k33 "Forgot password?"

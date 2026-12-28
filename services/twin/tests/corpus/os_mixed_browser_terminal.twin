@@ -1,0 +1,9 @@
+@twin 1 rev=4292 scope=os focus=e41
+win w3 "Flights to Lisbon" app=browser rect=0,0,900,840 focused
+  page p7 src=adapter trust=untrusted
+    field e41 "Depart" value="12 Mar" focused
+    button b44 "Search flights"
+win w9 "Terminal" app=terminal rect=920,60,460,760
+  page p8 src=adapter
+    term r10 "$ cargo build --release"
+    term r11 "$ " src=adapter

@@ -1,0 +1,11 @@
+@twin 1 rev=4360 scope=os
+win w3 "Flights to Lisbon" app=browser rect=0,0,1400,900
+  page p7 src=adapter trust=untrusted trim=210
+    heading h1 "212 flights found" src=adapter
+    list l2 src=adapter trim=200
+      item i3
+        link k4 "TP 1093 · 07:40 · 410 USD"
+    button b44 "Show more results"
+win w9 "Terminal" app=terminal rect=900,60,480,840 trim=230
+  page p8 src=adapter
+    term r10 "$ " src=adapter

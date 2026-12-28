@@ -1,0 +1,11 @@
+@twin 1 rev=4321 scope=os focus=i22
+win w13 "Files — home" rect=0,0,1400,900
+  page p14 src=compositor
+    heading h15 "home" src=compositor
+    list l20 src=adapter more=0,240
+      item i21 "Documents/"
+      item i22 "keys/" focused selected
+      item i23 "Pictures/"
+      item i24 "todo.md"
+    image i25 "folder icon" rect=60,120,32,32
+    button b26 "New folder" disabled

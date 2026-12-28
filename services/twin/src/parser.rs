@@ -9,7 +9,7 @@
 use crate::error::TwinError;
 use crate::jsonstr;
 use crate::model::{
-    Attr, AttrValue, Change, Message, Node, Role, Scope, is_flag_shaped, is_valid_bare, is_valid_id,
+    is_flag_shaped, is_valid_bare, is_valid_id, Attr, AttrValue, Change, Message, Node, Role, Scope,
 };
 
 /// Parses one complete message (snapshot or delta).

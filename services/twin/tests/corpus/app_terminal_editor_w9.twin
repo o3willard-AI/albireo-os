@@ -1,0 +1,7 @@
+@twin 1 rev=4201 scope=app:w9
+win w9 "main.rs — VIM" app=terminal rect=900,60,480,840
+  page p8 src=adapter
+    term r10 "-- INSERT --" selected
+    term r11 "pub fn parse(text: &str) -> Result<Message, TwinError> {"
+    term r12 "src=adapter note: 602 lines in this file" src=adapter
+    field e21 focused

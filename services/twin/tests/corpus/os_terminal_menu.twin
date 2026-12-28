@@ -1,0 +1,8 @@
+@twin 1 rev=4240 scope=os focus=m3
+win w9 "Terminal" app=terminal rect=900,60,480,840
+  menu m3 "File Edit View Search Terminal Help" selected src=compositor
+  page p8 src=adapter
+    term r10 "$ rg twin services/"
+    term r11 "services/twin/src/lib.rs"
+    term r12 "$ "
+    field e21 focused

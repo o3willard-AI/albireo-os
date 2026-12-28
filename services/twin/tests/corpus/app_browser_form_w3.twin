@@ -1,0 +1,8 @@
+@twin 1 rev=4190 scope=app:w3 focus=e43
+win w3 "Hotel booking" app=browser rect=0,0,1400,900
+  page p7 src=adapter trust=untrusted
+    field e41 "Check-in" value="12 Mar"
+    field e42 "Check-out" value="19 Mar"
+    field e43 "Guests" value=2 focused
+    choice c44 "Room type" sel=0,1
+    button b45 "Search hotels"

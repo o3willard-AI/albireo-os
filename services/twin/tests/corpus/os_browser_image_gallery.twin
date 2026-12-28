@@ -1,0 +1,9 @@
+@twin 1 rev=4271 scope=os
+win w3 "Lisbon photos" app=browser rect=0,0,1400,900
+  page p7 src=adapter trust=untrusted
+    heading h1 "Photos of Lisbon" src=adapter
+    group g2 "Alfama district" src=adapter
+      image i3 "Tram 28 climbing the Alfama hill" rect=60,180,380,260
+      image i4 "View from the Sao Jorge castle" rect=470,180,380,260
+      image i5 "Tiles of the Rossio station" rect=880,180,380,260
+      link k6 "See all 12 photos" trust=untrusted

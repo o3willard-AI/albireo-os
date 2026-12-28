@@ -1,0 +1,8 @@
+@twin 1 rev=4251 scope=os
+win w9 "Terminal" app=terminal rect=900,60,480,840
+  page p8 src=adapter
+    term r10 "git log --oneline" src=adapter more=0,240 trim=236
+    term r11 "4df25b0 feat(twin): scaffold the Twin crate"
+    term r12 "ca21b67 Add canonical AGENTS.md"
+    term r13 "$ " src=adapter
+    field e21 focused

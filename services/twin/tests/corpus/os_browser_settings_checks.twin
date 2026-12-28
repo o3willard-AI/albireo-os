@@ -1,0 +1,9 @@
+@twin 1 rev=4230 scope=os focus=c40
+win w8 "Settings" app=browser rect=200,100,1000,700
+  page p9 src=compositor
+    heading h10 "Privacy and security" src=compositor
+    check c40 "Block third-party cookies" checked focused
+    check c41 "Send do-not-track requests"
+    check c42 "Clear cookies on exit" disabled
+    choice c43 "Enhanced tracking protection" sel=0,1
+    button b44 "Save changes"

@@ -1,0 +1,6 @@
+@twin 1 rev=4260 scope=app:w3
+win w3 "Lisbon photos" app=browser rect=0,0,1400,900
+  page p7 src=adapter trust=untrusted
+    image i3 "Tram 28 climbing the Alfama hill" rect=60,180,380,260
+    image i4 "View from the Sao Jorge castle" rect=470,180,380,260
+    link k6 "See all 12 photos" trust=untrusted

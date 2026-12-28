@@ -1,0 +1,8 @@
+@twin 1 rev=4272 scope=os focus=k4
+win w9 "Terminal" app=terminal rect=900,60,480,840
+  page p8 src=adapter trust=untrusted
+    term r10 "$ gh pr view 1 --web" src=adapter
+    term r11 "Opening github.com/o3willard-AI/albireo-os/pull/1"
+    link k4 "https://github.com/o3willard-AI/albireo-os/pull/1" trust=untrusted focused
+    term r12 "$ " src=adapter
+    field e21 focused

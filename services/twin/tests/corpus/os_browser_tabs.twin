@@ -1,0 +1,8 @@
+@twin 1 rev=4241 scope=os focus=b2
+win w3 "Flights to Lisbon" app=browser rect=0,0,1400,900 focused
+  tab b2 "Flights to Lisbon" selected src=compositor
+  tab b3 "Seat map" src=compositor
+  tab b4 "Account" src=compositor
+  page p7 src=adapter trust=untrusted
+    field e41 "Depart" value="12 Mar"
+    button b44 "Search flights"

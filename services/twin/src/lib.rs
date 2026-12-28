@@ -26,12 +26,14 @@
 //! message `m` the parser accepts, and `parse → serialize → parse` is the
 //! identity on the tree (test-proven).
 
+mod apply;
 mod error;
 mod jsonstr;
 mod model;
 mod parser;
 mod serialize;
 
+pub use apply::{apply_change, apply_delta, ApplyError};
 pub use error::TwinError;
 pub use model::{Attr, AttrValue, Change, Message, Node, Role, Scope};
 pub use parser::parse;

@@ -1,0 +1,11 @@
+@twin 1 rev=4312 scope=os focus=c51
+win w13 "Settings" rect=300,100,800,700
+  page p14 src=compositor
+    heading h15 "Sound" src=compositor
+    group g16 "Output" src=compositor
+      choice c51 "Output device" sel=0,1 focused
+      check c52 "Volume 60%" checked
+      check c53 "Balance" disabled
+    group g17 "Input" src=compositor
+      check c54 "Microphone muted" checked
+      button b55 "Test speakers"

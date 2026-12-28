@@ -1,0 +1,9 @@
+@twin 1 rev=4183 scope=os focus=e21
+win w9 "Terminal" app=terminal rect=900,60,480,840 focused
+  page p8 src=adapter
+    term r10 "$ cargo build --release"
+    term r11 "Compiling twin v0.1.0"
+    term r12 "Finished release profile in 0.96s"
+    term r13 "$ " src=adapter
+    field e21 focused
+    text t14 "scrollback: 240 lines" src=adapter

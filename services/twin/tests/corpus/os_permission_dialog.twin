@@ -1,0 +1,9 @@
+@twin 1 rev=4341 scope=os focus=b72
+win w15 "Albireo OS" rect=400,300,600,300
+  page p16 src=compositor
+    heading h17 "Allow terminal access?" src=compositor
+    text t18 "Hermes wants to read the terminal window" trust=untrusted
+    field e71 "Reason (optional)"
+    button b72 "Allow once" focused
+    button b73 "Always allow"
+    button b74 "Deny" selected

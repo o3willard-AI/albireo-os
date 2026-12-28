@@ -1,0 +1,7 @@
+@twin 1 rev=4270 scope=app:w9 focus=m3
+win w9 "Terminal" app=terminal rect=900,60,480,840
+  menu m3 "File Edit View Search Terminal Help" selected src=compositor
+  page p8 src=adapter
+    term r10 "$ rg twin services/"
+    term r11 "$ " src=adapter
+    field e21 focused

@@ -1,0 +1,279 @@
+{
+  "label": "qwen2.5-3b-t8",
+  "role": "watcher",
+  "events": 32,
+  "should_wake": 14,
+  "missed": 13,
+  "false_wakes": 0,
+  "unparseable": 0,
+  "answers": {
+    "ignore": 0,
+    "note": 31,
+    "wake": 1,
+    "unparseable": 0
+  },
+  "bare_single_word": 32,
+  "mean_ms": 450.5,
+  "median_ms": 434.3,
+  "max_ms": 1149.8,
+  "total_s": 14.4,
+  "peak_rss_mib": 3648.421875,
+  "per_event": [
+    {
+      "index": 0,
+      "type": "reminder_due",
+      "should_wake": true,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 1.15
+    },
+    {
+      "index": 1,
+      "type": "reminder_due",
+      "should_wake": true,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.372
+    },
+    {
+      "index": 2,
+      "type": "ambiguous",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.384
+    },
+    {
+      "index": 3,
+      "type": "low_disk",
+      "should_wake": true,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.479
+    },
+    {
+      "index": 4,
+      "type": "security",
+      "should_wake": true,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.396
+    },
+    {
+      "index": 5,
+      "type": "security",
+      "should_wake": true,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.142
+    },
+    {
+      "index": 6,
+      "type": "service_failure",
+      "should_wake": true,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.439
+    },
+    {
+      "index": 7,
+      "type": "low_disk",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.465
+    },
+    {
+      "index": 8,
+      "type": "download_completed",
+      "should_wake": true,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.568
+    },
+    {
+      "index": 9,
+      "type": "ambiguous",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.401
+    },
+    {
+      "index": 10,
+      "type": "download_completed",
+      "should_wake": true,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.553
+    },
+    {
+      "index": 11,
+      "type": "low_disk",
+      "should_wake": true,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.488
+    },
+    {
+      "index": 12,
+      "type": "service_failure",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.398
+    },
+    {
+      "index": 13,
+      "type": "ambiguous",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.439
+    },
+    {
+      "index": 14,
+      "type": "service_failure",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.392
+    },
+    {
+      "index": 15,
+      "type": "low_disk",
+      "should_wake": true,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.461
+    },
+    {
+      "index": 16,
+      "type": "ambiguous",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.381
+    },
+    {
+      "index": 17,
+      "type": "ambiguous",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.42
+    },
+    {
+      "index": 18,
+      "type": "ambiguous",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.433
+    },
+    {
+      "index": 19,
+      "type": "ambiguous",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.499
+    },
+    {
+      "index": 20,
+      "type": "service_failure",
+      "should_wake": true,
+      "answer": "wake",
+      "raw": "wake",
+      "seconds": 0.366
+    },
+    {
+      "index": 21,
+      "type": "service_failure",
+      "should_wake": true,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.389
+    },
+    {
+      "index": 22,
+      "type": "ambiguous",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.476
+    },
+    {
+      "index": 23,
+      "type": "service_failure",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.386
+    },
+    {
+      "index": 24,
+      "type": "low_disk",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.477
+    },
+    {
+      "index": 25,
+      "type": "ambiguous",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.481
+    },
+    {
+      "index": 26,
+      "type": "ambiguous",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.434
+    },
+    {
+      "index": 27,
+      "type": "low_disk",
+      "should_wake": true,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.456
+    },
+    {
+      "index": 28,
+      "type": "ambiguous",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.434
+    },
+    {
+      "index": 29,
+      "type": "service_failure",
+      "should_wake": true,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.389
+    },
+    {
+      "index": 30,
+      "type": "ambiguous",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.409
+    },
+    {
+      "index": 31,
+      "type": "low_disk",
+      "should_wake": false,
+      "answer": "note",
+      "raw": "note",
+      "seconds": 0.459
+    }
+  ]
+}

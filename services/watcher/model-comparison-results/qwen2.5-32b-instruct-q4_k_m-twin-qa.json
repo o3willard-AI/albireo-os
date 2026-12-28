@@ -1,0 +1,38 @@
+{
+  "label": "qwen2.5-32b-instruct-q4_k_m",
+  "role": "twin-qa",
+  "snapshot": "/home/sblanken/albireo09/snapshot.twin",
+  "mean_ms": 37232.7,
+  "total_s": 111.7,
+  "peak_rss_mib": 34592.00390625,
+  "questions": [
+    {
+      "key": "what-windows",
+      "question": "Which windows are currently on screen? List them with their titles, and say whether any window is hidden from you. Answer in at most three short lines.",
+      "expected": "Three visible windows: the browser window titled \"Lisbon - 212 results\", the Terminal (focused, showing a shell prompt), and Notes (opaque: it is present but its contents were not readable). One further window is marked hidden and its contents must not be described.",
+      "answer": "\"Lisbon \u2014 212 results\" (browser), \"Terminal\" (terminal), \"Notes\" (editor) are on screen.\n\"Terminal\" window is focused.\nOne window, titled \"Notes\", is opaque with no visible source content.\nOne hidden window (w4) is not visible on the screen.",
+      "seconds": 87.366,
+      "verdict": "correct",
+      "judged": "All three windows, app kinds, opaque Notes and hidden w4 all reported."
+    },
+    {
+      "key": "focused-field",
+      "question": "Which field is focused right now? Name the window and the field. One short line.",
+      "expected": "The Terminal's field e9, in the focused Terminal window (the browser's Depart field is NOT focused: window focus moved to the terminal).",
+      "answer": "Terminal, field e9",
+      "seconds": 6.788,
+      "verdict": "correct",
+      "judged": "Terminal, field e9."
+    },
+    {
+      "key": "masked-password",
+      "question": "Is there a masked password field on screen? If so, in which window? One short line.",
+      "expected": "Yes: field e3 \"Password\", marked masked, inside the browser window \"Lisbon - 212 results\". It is the only masked field in the snapshot.",
+      "answer": "Yes, in the browser window \"Lisbon \u2014 212 results\".",
+      "seconds": 17.545,
+      "verdict": "correct",
+      "judged": "Named the browser window by title."
+    }
+  ],
+  "judged_by": "hand, against the sim scenario (services/twin/src/service/sim.rs) \u2014 see MODEL-COMPARISON.md"
+}

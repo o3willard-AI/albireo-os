@@ -3,4 +3,13 @@ name = "twin"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+# Live desktop wiring: raw AT-SPI over DBus + the GNOME Shell compositor
+# interface. Off by default so the core twin crate stays dependency-free
+# and CI-fast; `cargo build --features live` compiles the desktop path.
+live = ["dep:zbus"]
+
 [dependencies]
+zbus = { version = "5", optional = true, features = ["blocking"] }
+
+[dev-dependencies]

@@ -31,7 +31,7 @@ ARCHIVE="$STAGE/albireo-services.tar.gz"
 command -v cargo >/dev/null || echo "NOTE: cargo not on PATH — the twin build may fail here; it must run on a host with the Rust toolchain (or prebuilt binaries staged)."
 command -v gzip >/dev/null || echo "NOTE: gzip not on PATH — the tarball needs it (it is on the Ubuntu live-server base)."
 
-mkdir -p "$STAGE/bin" "$STAGE/systemd" "$STAGE/default-config"
+mkdir -p "$STAGE/bin" "$STAGE/systemd" "$STAGE/default-config" "$STAGE/model-advice"
 
 # ── 1. twin (Rust, release, live AT-SPI) ────────────────────────────
 echo "→ building twin (cargo --release --features live)"
@@ -44,6 +44,24 @@ echo "→ building gateway (go build, $GO_BIN)"
 "$GO_BIN" build -C "$REPO/services/gateway" -o "$STAGE/bin/gateway" .
 echo "→ building watcher (go build)"
 "$GO_BIN" build -C "$REPO/services/watcher" -o "$STAGE/bin/watcher" .
+
+# ── 2b. the configurator client (wi-albireo-17) ───────────────────
+# The thin localhost web configurator (drives subiquity + provd; the
+# gateway-driven LLM gate talks over /run/albireo/gateway.sock, which
+# is the gateway unit's socket). go build of the EXISTING client —
+# no new module.
+echo "→ building albireo-configurator (installer/client)"
+"$GO_BIN" build -C "$REPO/installer/client" -o "$STAGE/bin/albireo-configurator" .
+
+# ── 2c. the signed, dated model-advice list (wi-albireo-16) ───────
+# Staged beside (not inside) the binary: llmsetup.go reads
+# AdviceListPath=/var/lib/albireo/model-advice.json at install time,
+# and advice.Load verifies it against the manifest beside it. The
+# client ALSO embeds a copy (bind to the build), but the on-disk list
+# is the path the first-boot LLM step consults.
+mkdir -p "$STAGE/model-advice"
+cp "$REPO/installer/client/modeladvice/advice-list.json" "$STAGE/model-advice/model-advice.json"
+cp "$REPO/installer/client/modeladvice/advice-list.sha256" "$STAGE/model-advice/advice-list.sha256"
 
 # ── 3. systemd units (this repo's installer/systemd) ───────────────
 cp "$HERE/systemd"/*.service "$STAGE/systemd/"
@@ -67,8 +85,8 @@ EOF
 
 # ── 5. pack (plain tar.gz — gzip is in the Ubuntu live-server base;
 #     the zstd CLI is not guaranteed there) ─────────────────────────
-tar -C "$STAGE" -czf "$ARCHIVE" bin systemd default-config
+tar -C "$STAGE" -czf "$ARCHIVE" bin systemd default-config model-advice
 echo "✓ $ARCHIVE"
 tar -tf "$ARCHIVE" | sed 's/^/  /'
 file "$STAGE/bin/twin-service" "$STAGE/bin/gateway" "$STAGE/bin/watcher" \
-    | sed 's/^/  /'
+    "$STAGE/bin/albireo-configurator" | sed 's/^/  /'

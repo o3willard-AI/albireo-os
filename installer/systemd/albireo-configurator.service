@@ -1,0 +1,40 @@
+[Unit]
+Description=Albireo first-boot configurator (thin client driving subiquity + provd)
+After=gateway.service
+Wants=gateway.service
+Before=getty.target
+
+[Service]
+# The thin localhost web configurator (installer/client/, no Flutter).
+# It serves the 7-step setup flow on loopback 127.0.0.1:8077 and drives
+# subiquity (install stage) and provd (first-boot stage) over their
+# Unix sockets. The LLM setup + verification gate (first-boot steps
+# llm/verify/finish) talks to models ONLY through the gateway's socket
+# (/run/albireo/gateway.sock — hence After=gateway.service), and the
+# signed model-advice list (AdviceListPath=/var/lib/albireo/
+# model-advice.json) plus the key/token-limit path (/etc/albireo/
+# gateway.env — the SAME path the gateway unit reads) make the
+# gate's writes effective via restartGatewayService().
+#
+# No graphical-session gating, deliberately: on a server install there
+# is no provd socket and no graphical session, and the llm/verify/
+# finish steps need only the gateway + loopback HTTP. provd-dependent
+# steps fail with a clear error in that case (the client's own
+# handling) instead of the unit never starting.
+#
+# Flags are the client's own defaults (see installer/client/main.go):
+# -listen is loopback-only by design — the client erases disks, so it
+# must not be reachable off this machine.
+ExecStart=/usr/lib/albireo/albireo-configurator -listen 127.0.0.1:8077
+Restart=on-failure
+RestartSec=3
+# The client must not outlive a debugging session: nothing here frees
+# the disks except the operator's own clicks in the UI.
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+# Note: no network. The configurator answers on loopback and speaks to
+# local sockets (subiquity, provd, gateway) — nothing leaves the machine.
+
+[Install]
+WantedBy=multi-user.target

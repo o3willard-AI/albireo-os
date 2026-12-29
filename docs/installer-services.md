@@ -45,12 +45,18 @@ gzip is in the Ubuntu live-server base, the zstd CLI is not.
 /usr/lib/albireo/
 ├── twin-service    Rust, --features live release binary
 ├── gateway         Go binary (embedded models.json; see below)
-└── watcher         Go binary
-/etc/systemd/system/{twin-service,gateway,watcher}.service
+├── watcher         Go binary
+└── albireo-configurator  Go binary (the thin client, wi-albireo-17)
+/etc/systemd/system/{twin-service,gateway,watcher,albireo-configurator}.service
 /etc/albireo/gateway.env          the API-key path (empty by default, 0640)
     → ALBIREO_OPENROUTER_API_KEY / ALBIREO_TOKEN_LIMIT /
-      ALBIREO_GATEWAY_ALLOWED_UIDS (first-boot LLM gate fills this in)
+      ALBIREO_GATEWAY_ALLOWED_UIDS (the first-boot LLM gate fills this in)
+    — the SAME file the configurator's llm setup writes the token
+      limit to (installer/client/llmsetup.go: gatewayEnvPath)
 /var/lib/albireo/                    gateway token-countdown state
+    ├── model-advice.json          the signed model-advice list (ONE read
+    │                                path: llmsetup.go AdviceListPath)
+    └── advice-list.sha256         the integrity manifest beside it
 /run/albireo/                       runtime sockets (systemd RuntimeDirectory)
 ```
 
@@ -61,6 +67,15 @@ gzip is in the Ubuntu live-server base, the zstd CLI is not.
 | `twin-service` | `/usr/lib/albireo/twin-service --live --stream` | `albireo` | `graphical-session.target` (so a desktop session exists) |
 | `gateway` | `/usr/lib/albireo/gateway` (env from `/etc/albireo/gateway.env`) | `root` (the key holder, hardened: `ProtectSystem=strict`, `NoNewPrivileges=yes`, `PrivateTmp=yes`) | `multi-user.target` |
 | `watcher` | `/usr/lib/albireo/watcher` | `albireo` | `graphical-session.target` |
+| `albireo-configurator` | `/usr/lib/albireo/albireo-configurator -listen 127.0.0.1:8077` (client defaults) | `root` | `multi-user.target`, `After=gateway.service` |
+
+- **configurator:** serves the 7-step flow on loopback (`/api/health`,
+  `/api/state`, `/api/firstboot/`). **No graphical-session gate, by
+  design**: on a server install there is no provd socket and no
+  graphical session, and the `llm`/`verify`/`finish` steps need only
+  the gateway socket + loopback HTTP. It runs until first boot
+  completes; `finish` refuses with "no LLM has passed verification"
+  until `verify` reports pass.
 
 - **twin:** `ProtectSystem=strict`, `ProtectHome=read-only` — no network
   (there is no LLM or cloud key anywhere near the twin; a real desktop

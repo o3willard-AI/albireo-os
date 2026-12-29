@@ -19,7 +19,7 @@ func newTestServer(t *testing.T) (*Server, *standinSubiquity) {
 	subiquity := NewSubiquity(standin.socket)
 	provd := NewProvd(t.TempDir() + "/no-provd.socket")
 	t.Cleanup(provd.Close)
-	return NewServer("127.0.0.1:0", "testtoken", subiquity, provd, NewEventLog(50)), standin
+	return NewServer("127.0.0.1:0", "testtoken", subiquity, provd, nil, NewEventLog(50)), standin
 }
 
 func TestPageCarriesTheTokenAndNothingElseDrivesTheAPI(t *testing.T) {

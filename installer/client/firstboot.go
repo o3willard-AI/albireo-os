@@ -35,8 +35,8 @@ var firstBootSteps = []firstBootStep{
 	{ID: "account", Title: "Account", Help: "The desktop account provd creates.", Backend: "provd"},
 	{ID: "locale", Title: "Language", Help: "System language.", Backend: "provd"},
 	{ID: "timezone", Title: "Time zone", Help: "System time zone.", Backend: "provd"},
-	{ID: "llm", Title: "AI model", Help: "Choose local, cloud, or both.", Backend: "later"},
-	{ID: "verify", Title: "Verify the model", Help: "The install-time verification gate.", Backend: "later"},
+	{ID: "llm", Title: "AI model", Help: "Choose local, cloud, or both; name a model or ask for advice; set the cloud token limit.", Backend: "gateway"},
+	{ID: "verify", Title: "Verify the model", Help: "The five-check gate; first-boot cannot finish without a passing model.", Backend: "gateway"},
 	{ID: "speech", Title: "Speech", Help: "Voice output.", Backend: "later"},
 	{ID: "listening", Title: "Listening", Help: "Voice input.", Backend: "later"},
 	{ID: "permissions", Title: "Permissions", Help: "Review what the AI may do.", Backend: "later"},
@@ -47,13 +47,16 @@ var firstBootSteps = []firstBootStep{
 type FirstBoot struct {
 	provd       *Provd
 	log         *EventLog
+	gateway     *Gateway
 	done        map[string]bool
 	account     map[string]any
+	llmChoice   *llmChoice
+	verified    *GateReport
 	lastVerdict string
 }
 
-func NewFirstBoot(provd *Provd, log *EventLog) *FirstBoot {
-	return &FirstBoot{provd: provd, log: log, done: map[string]bool{}, account: map[string]any{}}
+func NewFirstBoot(provd *Provd, gw *Gateway, log *EventLog) *FirstBoot {
+	return &FirstBoot{provd: provd, gateway: gw, log: log, done: map[string]bool{}, account: map[string]any{}}
 }
 
 // ViewFirstBoot returns the stage's steps with what is known about each.
@@ -61,10 +64,14 @@ func (fb *FirstBoot) View(ctx context.Context) ([]map[string]any, bool) {
 	reachable := fb.provd.Reachable(ctx) == nil
 	out := []map[string]any{}
 	for _, step := range firstBootSteps {
+		available := reachable || step.Backend == "later"
+		if step.Backend == "gateway" {
+			available = fb.gateway != nil
+		}
 		entry := map[string]any{
 			"id": step.ID, "title": step.Title, "help": step.Help,
 			"backend": step.Backend, "done": fb.done[step.ID],
-			"available": reachable || step.Backend == "later",
+			"available": available,
 			"current":   map[string]any{},
 		}
 		switch step.ID {
@@ -82,6 +89,26 @@ func (fb *FirstBoot) View(ctx context.Context) ([]map[string]any, bool) {
 					entry["current"] = map[string]any{"timezone": timezone}
 				}
 			}
+		case "llm":
+			if fb.llmChoice != nil {
+				entry["current"] = map[string]any{
+					"mode": fb.llmChoice.Mode, "model": fb.llmChoice.Model,
+					"advice": fb.llmChoice.Advice, "token_limit": fb.llmChoice.TokenLimit,
+				}
+			}
+		case "verify":
+			if fb.verified != nil {
+				entry["current"] = map[string]any{
+					"verified_alias":    fb.verified.Alias,
+					"tool":              fmt.Sprintf("%d/%d", fb.verified.Tool.Passed, fb.verified.Tool.Total),
+					"twin_qa":           fmt.Sprintf("%d/%d", fb.verified.TwinQA.Passed, fb.verified.TwinQA.Total),
+					"planted":           fmt.Sprintf("%d/%d", fb.verified.Planted.Passed, fb.verified.Planted.Total),
+					"context_tokens":    fb.verified.Context.EstimatedPromptTokens,
+					"latency_median_ms": fb.verified.Latency.Median.Milliseconds(),
+				}
+			}
+		case "finish":
+			entry["gate_open"] = fb.verified != nil
 		}
 		if fb.lastVerdict != "" && step.ID == "account" {
 			entry["verdict"] = fb.lastVerdict
@@ -165,10 +192,60 @@ func (fb *FirstBoot) ApplyFirstBoot(ctx context.Context, stepID string, fields m
 		if saved != timezone {
 			return fmt.Errorf("provd reported timezone %q after setting %q", saved, timezone)
 		}
-	case "llm", "verify", "speech", "listening", "permissions":
+	case "llm":
+		choice, err := validateSetup(fields)
+		if err != nil {
+			return err
+		}
+		fb.llmChoice = &choice
+	case "verify":
+		if fb.llmChoice == nil {
+			return fmt.Errorf("choose the AI model (the llm step) before verifying")
+		}
+		if fb.gateway == nil {
+			return fmt.Errorf("the LLM gateway is required for verification and is not reachable")
+		}
+		reports, err := runVerification(ctx, fb.gateway, *fb.llmChoice)
+		if err != nil {
+			return err
+		}
+		for _, report := range reports {
+			fb.log.Add("firstboot.verify", fmt.Sprintf("model %s: passed=%v tool=%d/%d twinQA=%d/%d planted=%d/%d context=%d-tokens latency=%s",
+				report.Alias, report.Passed, report.Tool.Passed, report.Tool.Total,
+				report.TwinQA.Passed, report.TwinQA.Total, report.Planted.Passed, report.Planted.Total,
+				report.Context.EstimatedPromptTokens, report.Latency.Median))
+		}
+		if len(reports) == 0 {
+			return fmt.Errorf("no models were verified")
+		}
+		best := reports[0]
+		if !best.Passed {
+			reasons := strings.Join(best.Failures, "; ")
+			if reasons == "" {
+				reasons = "the model did not pass every check"
+			}
+			return fmt.Errorf("no model passed verification — first-boot cannot finish. Best candidate %q: %s", best.Alias, reasons)
+		}
+		fb.verified = &best
+	case "speech", "listening", "permissions":
 		return fmt.Errorf("%s belongs to a later slice (docs/planning/milestone-5-installer.md)", stepID)
 	case "finish":
-		// Nothing to do: the first-boot stage has no destructive final action.
+		// Refuse to finish without a verified LLM — the Milestone-5
+		// exit test: a clean install does not complete until at least
+		// one model passes the gate.
+		if fb.verified == nil {
+			return fmt.Errorf("first-boot cannot finish: no LLM has passed verification (run the verify step)")
+		}
+		if err := persistSetup(*fb.llmChoice, fb.verified); err != nil {
+			return err
+		}
+		// The gateway reads the token limit from its env file at start;
+		// first-boot is the right moment to apply the new limit. A
+		// missing systemctl (a dev box, a chroot) is logged, not fatal:
+		// the limit applies at the next gateway start either way.
+		if restartErr := restartGatewayService(); restartErr != nil {
+			fb.log.Add("firstboot.finish", "gateway restart deferred: "+restartErr.Error())
+		}
 	default:
 		return fmt.Errorf("unknown first-boot step %q", stepID)
 	}

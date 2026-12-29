@@ -16,6 +16,13 @@ and its license.
 | live-build | 3.0~a57-1 (Ubuntu archive) | Debian/Ubuntu live-image build framework (debootstrap + chroot + binary stages) | **Chosen, not yet used**: the tool for Wave-0 T1 when Albireo services are seeded into a fresh image (see `docs/installer-findings.md` §2 for the decision record) | GPL-3.0 |
 | Ubuntu 26.04.1 live-server ISO | `ubuntu-26.04.1-live-server-amd64.iso`, sha256 `cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927` | The base the foundation ISO is assembled from (pins the kernel, casper, subiquity/curtin/probert versions) | The Milestone-5 decision fixes Ubuntu 26.04 LTS as the parent OS; the official image is the supportable base | Individual components under their own licenses (Ubuntu licence manifest) |
 
+## Installer client (wi-albireo-14)
+
+| Component | Version | Purpose | Why reuse | License |
+| --- | --- | --- | --- | --- |
+| grpc-go (`google.golang.org/grpc`) | v1.76.0 (module proxy; `google.golang.org/protobuf` v1.36.6 indirect) | The transport for the client's first-boot stage: provd's only interface is gRPC over a Unix socket (`provd/internal/consts`) | The alternative is implementing HTTP/2 framing and HPACK — Huffman tables included — by hand so the client can re-implement what Canonical's own client library already does. The messages are still hand-encoded protobuf from `provd/protos/*.proto` (no code generation, no protobuf runtime). Everything else in the client is the standard library, including the `crypt(3)` SHA-512 that subiquity's `IdentityData` needs and Go does not provide. Written reason recorded in `docs/installer-client.md`. | Apache-2.0 |
+| provd | `canonical/ubuntu-desktop-provision` (protos read at the 26.04 tag) | The first-boot backend the client drives: account, locale, timezone | The Milestone-5 decision: the first-boot backend is provd as-is. **Not on the live server ISO** — the client's first-boot stage has only been exercised against a stand-in so far. | GPL-3.0 (see upstream) |
+
 ## Earlier milestones (recorded for completeness)
 
 | Component | Version | Purpose | Why reuse | License |

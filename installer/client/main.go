@@ -31,24 +31,26 @@ const (
 	defaultListen          = "127.0.0.1:8077"
 	defaultSubiquitySocket = "/run/subiquity/socket"
 	// provd/internal/consts: DefaultSocketPath.
-	defaultProvdSocket = "/run/gdm3/home/gnome-initial-setup/desktop-provision/init.socket"
-	shutdownGrace      = 5 * time.Second
+	defaultProvdSocket   = "/run/gdm3/home/gnome-initial-setup/desktop-provision/init.socket"
+	defaultGatewaySocket = "/run/albireo/gateway.sock"
+	shutdownGrace        = 5 * time.Second
 )
 
 func main() {
 	listen := flag.String("listen", defaultListen, "address to serve the configurator on (loopback only)")
 	subiquitySocket := flag.String("subiquity-socket", defaultSubiquitySocket, "subiquity's Unix socket")
 	provdSocket := flag.String("provd-socket", defaultProvdSocket, "provd's Unix socket")
+	gatewaySocket := flag.String("gateway-socket", defaultGatewaySocket, "the LLM gateway's Unix socket (the verification gate talks to models only through it)")
 	check := flag.Bool("check", false, "verify the configuration and the backends, then exit")
 	flag.Parse()
 
-	if err := run(*listen, *subiquitySocket, *provdSocket, *check); err != nil {
+	if err := run(*listen, *subiquitySocket, *provdSocket, *gatewaySocket, *check); err != nil {
 		fmt.Fprintf(os.Stderr, "albireo-installer-client: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-func run(listen, subiquitySocket, provdSocket string, check bool) error {
+func run(listen, subiquitySocket, provdSocket, gatewaySocket string, check bool) error {
 	token, err := randomToken()
 	if err != nil {
 		return err
@@ -58,14 +60,22 @@ func run(listen, subiquitySocket, provdSocket string, check bool) error {
 	provd := NewProvd(provdSocket)
 	defer provd.Close()
 
+	// The gateway socket is optional at startup (first-boot also runs
+	// on machines where the model is chosen later), but the llm and
+	// verify steps stay unavailable until it exists.
+	var gateway *Gateway
+	if info, err := os.Stat(gatewaySocket); err == nil && info.Mode()&os.ModeSocket != 0 {
+		gateway = newGateway(gatewaySocket)
+	}
+
 	if check {
 		return checkOnce(subiquity, provd, listen, events)
 	}
 
-	server := NewServer(listen, token, subiquity, provd, events)
+	server := NewServer(listen, token, subiquity, provd, gateway, events)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	events.Add("client.start", fmt.Sprintf("listen=%s subiquity=%s provd=%s", listen, subiquitySocket, provdSocket))
+	events.Add("client.start", fmt.Sprintf("listen=%s subiquity=%s provd=%s gateway=%s", listen, subiquitySocket, provdSocket, gatewaySocket))
 	return server.Serve(ctx)
 }
 

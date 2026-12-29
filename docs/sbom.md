@@ -35,6 +35,14 @@ systemd. Per the WI instruction ("Record any upstream reuse in
 | grpc-go (`google.golang.org/grpc`) | v1.76.0 (module proxy; `google.golang.org/protobuf` v1.36.6 indirect) | The transport for the client's first-boot stage: provd's only interface is gRPC over a Unix socket (`provd/internal/consts`) | The alternative is implementing HTTP/2 framing and HPACK — Huffman tables included — by hand so the client can re-implement what Canonical's own client library already does. The messages are still hand-encoded protobuf from `provd/protos/*.proto` (no code generation, no protobuf runtime). Everything else in the client is the standard library, including the `crypt(3)` SHA-512 that subiquity's `IdentityData` needs and Go does not provide. Written reason recorded in `docs/installer-client.md`. | Apache-2.0 |
 | provd | `canonical/ubuntu-desktop-provision` (protos read at the 26.04 tag) | The first-boot backend the client drives: account, locale, timezone | The Milestone-5 decision: the first-boot backend is provd as-is. **Not on the live server ISO** — the client's first-boot stage has only been exercised against a stand-in so far. | GPL-3.0 (see upstream) |
 
+## Milestone 5 — LLM verification gate (wi-albireo-15)
+
+| Component | Version | Purpose | Why reuse | License |
+| --- | --- | --- | --- | --- |
+| M1 demo-harness grading pattern (`hermes/demo/run_demo.py`) | as shipped (wi-albireo-07) | The LLM gate's deterministic, wire-level grading of twin QA and planted instructions ports this harness's philosophy into the configurator's Go client | Proven M1 pattern: keyword/JSON grading against the twin's own facts, no LLM judging an LLM | In-repo |
+| The simulator's final twin (`services/twin/src/service/sim.rs`) | as shipped (wi-albireo-03) | The gate's sample-screen corpus for the twin-QA and planted checks | The exact text M1's whole pipeline (twin service → stream → Hermes plugin → gateway) proved with — the gate tests against what the OS actually produces | In-repo |
+| The LLM gateway (`services/gateway`) | as shipped (wi-albireo-05) | The gate's ONLY model path (schema-1 line protocol over its unix socket); denials (unknown alias, no key) surface as failed checks with the gateway's message | Architecture limit: the gateway is the only key holder; the gate must not create a second path to a model | In-repo (AGPL-3.0 components as above) |
+
 ## Earlier milestones (recorded for completeness)
 
 | Component | Version | Purpose | Why reuse | License |

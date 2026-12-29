@@ -42,10 +42,10 @@ type Server struct {
 	listen    string
 }
 
-func NewServer(listen string, token string, sub *Subiquity, provd *Provd, log *EventLog) *Server {
+func NewServer(listen string, token string, sub *Subiquity, provd *Provd, gw *Gateway, log *EventLog) *Server {
 	return &Server{
 		installer: NewInstaller(sub, log),
-		firstBoot: NewFirstBoot(provd, log),
+		firstBoot: NewFirstBoot(provd, gw, log),
 		subiquity: sub,
 		provd:     provd,
 		log:       log,

@@ -154,7 +154,7 @@ func TestFirstBootDrivesProvd(t *testing.T) {
 	standin := newStandinProvd(t)
 	provd := NewProvd(standin.socket)
 	defer provd.Close()
-	firstBoot := NewFirstBoot(provd, NewEventLog(50))
+	firstBoot := NewFirstBoot(provd, nil, NewEventLog(50))
 	ctx := context.Background()
 
 	if err := firstBoot.ApplyFirstBoot(ctx, "account", map[string]any{
@@ -219,7 +219,7 @@ func TestFirstBootRefusesAUsernameProvdRejects(t *testing.T) {
 	standin.userValidation = provdUsernameAlreadyInUse
 	provd := NewProvd(standin.socket)
 	defer provd.Close()
-	firstBoot := NewFirstBoot(provd, NewEventLog(50))
+	firstBoot := NewFirstBoot(provd, nil, NewEventLog(50))
 
 	err := firstBoot.ApplyFirstBoot(context.Background(), "account", map[string]any{
 		"username": "albireo", "hostname": "albireo", "password": "pw",
@@ -241,7 +241,7 @@ func TestFirstBootSurfacesALyingReadBack(t *testing.T) {
 	standin.lieAboutZone = true
 	provd := NewProvd(standin.socket)
 	defer provd.Close()
-	firstBoot := NewFirstBoot(provd, NewEventLog(50))
+	firstBoot := NewFirstBoot(provd, nil, NewEventLog(50))
 	ctx := context.Background()
 
 	if err := firstBoot.ApplyFirstBoot(ctx, "locale", map[string]any{"locale": "en_US.UTF-8"}); err == nil {
@@ -256,10 +256,12 @@ func TestFirstBootLeavesTheLaterStepsAlone(t *testing.T) {
 	standin := newStandinProvd(t)
 	provd := NewProvd(standin.socket)
 	defer provd.Close()
-	firstBoot := NewFirstBoot(provd, NewEventLog(50))
+	firstBoot := NewFirstBoot(provd, nil, NewEventLog(50))
 	ctx := context.Background()
 
-	for _, step := range []string{"llm", "verify", "speech", "listening", "permissions"} {
+	// llm and verify are implemented (the LLM gate, wi-albireo-15);
+	// the remaining steps still belong to later slices and must refuse.
+	for _, step := range []string{"speech", "listening", "permissions"} {
 		err := firstBoot.ApplyFirstBoot(ctx, step, map[string]any{"anything": "at all"})
 		if err == nil {
 			t.Errorf("step %s was accepted; it is not built", step)
@@ -277,7 +279,7 @@ func TestFirstBootLeavesTheLaterStepsAlone(t *testing.T) {
 func TestFirstBootWithoutProvd(t *testing.T) {
 	provd := NewProvd("/nonexistent/does-not-exist.socket")
 	defer provd.Close()
-	firstBoot := NewFirstBoot(provd, NewEventLog(50))
+	firstBoot := NewFirstBoot(provd, nil, NewEventLog(50))
 	ctx := context.Background()
 
 	steps, reachable := firstBoot.View(ctx)

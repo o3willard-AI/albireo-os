@@ -1,0 +1,127 @@
+#cloud-config
+# Albireo OS — subiquity autoinstall (wi-albireo-12, foundation slice)
+#
+# Non-interactive disk install to Btrfs with separate `system` and
+# `home` subvolumes plus a working bootloader (GRUB on the ESP).
+#
+# Storage is an explicit curtin-style `storage.config` (subiquity
+# accepts a superset of curtin's syntax — autoinstall-reference:
+# "the installer allows storage configuration to be done using a syntax
+# that is a superset of that supported by curtin"). curtin has a
+# first-class `type: subvolume` action (curtin/storage_config.py:
+# 'subvolume': StorageConfig(type='subvolume', ...); block_meta.py:
+# subvolume_handler → btrfs_subvolume_create), so the subvolumes are
+# created by curtin itself and the fstab mounts use subvol= options.
+#
+# The guided layouts subiquity offers (storage.layout.name: btrfs)
+# create `@` and `@home` instead, which is why this file does not use
+# the guided layout: the product spec requires subvolumes named
+# `system` and `home` (docs/planning/milestone-5-installer.md).
+#
+# NOTE for real installs: this file is deliberately minimal for the
+# foundation slice.  `password-crypted` is a placeholder SHA-512 of
+# the default QA password for the foundation gate — change it before
+# any UAT (it is a TEST credential, not a secret).  SSH is installed
+# and open on first boot so the gate can check the installed system;
+# lock it down in the configurator slice.
+
+autoinstall:
+  version: 1
+
+  # Fully non-interactive: no confirmation screens, accept the defaults
+  # everywhere, and do not pause.
+  interactive-sections: []
+  shutdown: reboot
+
+  locale: en_US.UTF-8
+
+  identity:
+    hostname: albireo
+    username: albireo
+    # SHA-512 crypt of "albireo" — the M1 QA credential (test only).
+    password-crypted: "$6$rounds=4096$albireosalt$62LG5gaqOyh9D40KpU1D32aodwevZJ4yDrO9N9yxseesXrC00/b3UncvI5lwR0ujyz3wkyVZQbpTd38mmXnNz/"
+
+  ssh:
+    install-server: true
+    allow-pw: true
+
+  storage:
+    config:
+      # The whole (single) disk, wiped, GPT, GRUB device.
+      - id: root-disk
+        type: disk
+        ptable: gpt
+        wipe: superblock-recursive
+        preserve: false
+        grub_device: true
+        match:
+          size: largest
+
+      # EFI System Partition — the bootloader's home.
+      - id: efi-partition
+        type: partition
+        device: root-disk
+        size: 1G
+        flag: boot
+        grub_device: true
+
+      - id: efi-filesystem
+        type: format
+        fstype: fat32
+        volume: efi-partition
+        label: EFI
+
+      # One Btrfs filesystem on the rest of the disk, holding both
+      # subvolumes (they are subvolumes, not separate filesystems —
+      # the product spec's snapshot/undo story).
+      - id: root-partition
+        type: partition
+        device: root-disk
+        size: -1
+
+      - id: root-filesystem
+        type: format
+        fstype: btrfs
+        volume: root-partition
+        label: albireo-root
+
+      # The required subvolumes, created by curtin's subvolume action.
+      - id: system-subvolume
+        type: subvolume
+        volume: root-filesystem
+        name: system
+
+      - id: home-subvolume
+        type: subvolume
+        volume: root-filesystem
+        name: home
+
+      # Mounts: subvol= options select the subvolume per mount.
+      - id: efi-mount
+        type: mount
+        device: efi-filesystem
+        path: /boot/efi
+
+      - id: root-mount
+        type: mount
+        device: root-filesystem
+        path: /
+        options: "defaults,subvol=system"
+
+      - id: home-mount
+        type: mount
+        device: root-filesystem
+        path: /home
+        options: "defaults,subvol=home"
+
+  # Snapshot every package level we install from, for reproducibility.
+  updates: security
+
+  packages:
+    - btrfs-progs
+
+  late-commands:
+    # Gate evidence: the installed system carries the foundation marker.
+    - curtin in-target -- bash -c 'echo "albireo-installer-foundation (wi-albireo-12)" > /etc/albireo-release'
+    # Keep SSH reachable for gate checks on first boot.
+    - curtin in-target -- systemctl enable ssh

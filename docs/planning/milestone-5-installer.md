@@ -65,21 +65,23 @@ The seven steps, scoped to this slice:
   (quality / speed / price / privacy), because no LLM is connected yet to
   give it.
 
-## Technical approach (recommended)
+## Technical approach (decided)
 
 - **Base:** Ubuntu 26.04 LTS (the parent OS).
-- **Disk install:** reuse **curtin** (Ubuntu's installer backend) for
-  partition + Btrfs subvolume layout + bootloader, rather than writing a
-  partitioner from scratch.
-- **First-boot configurator:** a lightweight custom app. Avoid
-  `ubuntu-desktop-provision` (Flutter) — it stalled on the "Review your
-  choices" screen during M1 VM bring-up. Recommend a GTK4 app or a
-  localhost web UI (the gateway already serves HTTP; a tiny setup server is
-  natural). It runs the LLM setup + the verification gate on first boot.
+- **Disk install backend: reuse subiquity as-is** (the Ubuntu installer
+  server that wraps curtin + probert). We do not fork subiquity or curtin —
+  we drive it. subiquity partitions (Btrfs `system`/`home`) and installs.
+- **First-boot backend: reuse provd as-is** (the post-install provisioning
+  daemon that replaces gnome-initial-setup).
+- **Configurator: our own thin client** (localhost web UI, not Flutter). It
+  speaks the subiquity REST API over `/run/subiquity/socket` for the install
+  stage, and the provd API for the first-boot stage. The gateway already
+  serves HTTP, so a tiny setup server is natural. It renders the 7-step flow
+  and adds the LLM verification gate as a first-boot page.
+- **No Flutter, no ubuntu-desktop-provision fork.** The stock Flutter
+  frontend is replaced by our client; the backends stay stock.
 - **Build:** assemble the hybrid ISO with `live-build` or `ubuntu-image`,
-  seeding the Albireo services (twin, gateway, watcher) + the configurator.
-- **No new heavyweight dependency** — the configurator's stack is the one
-  real decision (open question below).
+  seeding the Albireo services (twin, gateway, watcher) + the client.
 
 ## Decomposition (tasks)
 
@@ -88,15 +90,15 @@ The seven steps, scoped to this slice:
 - **T1** — bootable amd64 live image: Ubuntu 26.04 + the Albireo services
   (twin, gateway, watcher) present and able to start. Exit: the image boots
   to a live desktop in a VM.
-- **T2** — disk install via curtin: Btrfs `system`/`home` subvolumes +
-  bootloader; the live image installs to a disk and reboots into the
-  installed system. Exit: a fresh VM installs and boots to the installed
-  desktop.
+- **T2** — drive subiquity for the disk install: Btrfs `system`/`home`
+  subvolumes + bootloader. The live image installs to a disk and reboots
+  into the installed system. Exit: a fresh VM installs and boots to the
+  installed desktop.
 
 **Wave 1 — the first-boot LLM gate (the Albireo-specific value):**
 
-- **T3** — first-boot configurator shell: the 7-step flow with the
-  deferred steps marked "later."
+- **T3** — the thin client (localhost web UI) driving subiquity + provd:
+  the 7-step flow with deferred steps marked "later."
 - **T4** — the LLM setup step: local/cloud/both, name-or-advice, token
   limit; wires into the gateway's registry + key.
 - **T5** — the verification runner: the 5-check gate + the
@@ -125,13 +127,11 @@ The seven steps, scoped to this slice:
   tooling (`arm64+raspi`). The twin/gateway/watcher are architecture-neutral
   (Rust/Go); the work is the arm64 image + the AT-SPI live path on Pi.
 
-## Open questions
+## Decided
 
-1. **Configurator stack:** GTK4 vs localhost web UI (reuse the gateway's
-   HTTP face). Recommend the web UI — least new dependency, and the gateway
-   already has a localhost pattern.
-2. **"PinDrive Linux"** — confirm this means the bootable-USB-pen-drive
-   path (the hybrid ISO's `dd` route). If it names something more specific,
-   fold it in.
-3. **curtin reuse vs a minimal custom partitioner** — recommend curtin
-   (mature, Btrfs-aware, already ships in the Ubuntu installer).
+1. **Configurator = our own thin client** (localhost web UI) driving
+   subiquity + provd over their REST APIs — no Flutter, no fork.
+2. **Disk install = subiquity as-is** (it wraps curtin), not a hand-written
+   partitioner.
+3. **"PinDrive Linux" = the bootable-USB-pen-drive path** (the hybrid
+   ISO's `dd` route).

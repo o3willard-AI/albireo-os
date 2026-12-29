@@ -44,17 +44,14 @@ command -v xorriso >/dev/null || die "xorriso not installed (apt install xorriso
 mkdir -p "$WORKDIR"
 
 # ── 1b. The M1 services (wi-albireo-13): build + stage the tarball ──
-# The tarball rides on the ISO at /albireo/albireo-services.tar.zst and
+# The tarball rides on the ISO at /albireo/albireo-services.tar.gz and
 # the autoinstall late-commands extract + enable it into the target.
 # build-services.sh is the single owner of the build; skip cleanly when
 # the toolchain is absent (an ISO without services still installs the
 # foundation, but the tour guide must say so).
 echo "→ building the M1 services (twin/gateway/watcher)"
 if "$HERE/build-services.sh" "$WORKDIR"; then
-    SERVICES_TAR="$WORKDIR/stage/albireo-services.tar.zst"
-    if [ ! -f "$SERVICES_TAR" ]; then
-        SERVICES_TAR="$WORKDIR/stage/albireo-services.tar.gz"
-    fi
+    SERVICES_TAR="$WORKDIR/stage/albireo-services.tar.gz"
     [ -f "$SERVICES_TAR" ] || die "services build produced no archive"
 else
     echo "⚠ services build failed — ISO will carry autoinstall only (services deferred)"
@@ -79,7 +76,7 @@ mkdir -p "$OVERLAY/boot/grub"
 cp "$HERE/overlay/boot/grub/grub.cfg" "$OVERLAY/boot/grub/grub.cfg"
 # The M1 services tarball the ISO carries for late-commands.
 if [ -n "$SERVICES_TAR" ]; then
-    cp "$SERVICES_TAR" "$OVERLAY/albireo/albireo-services.tar.zst"
+    cp "$SERVICES_TAR" "$OVERLAY/albireo/albireo-services.tar.gz"
 fi
 # The install script runs from the same /albireo dir on the live media.
 cp "$HERE/install-services.sh" "$OVERLAY/albireo/install-services.sh"

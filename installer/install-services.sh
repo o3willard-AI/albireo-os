@@ -1,17 +1,22 @@
 #!/bin/bash
-# install-services.sh — run INSIDE the installed system as root during
-# the subiquity late-commands stage (via `curtin in-target`, after the
-# disk image exists). Extracts the staged services tarball from the
-# install media, lays out the binaries + units, and enables them:
+# install-services.sh — run on the LIVE system as root during the
+# subiquity late-commands stage (a bare late-command: the ISO's
+# /albireo is visible at /cdrom/albireo there, and the tarball path +
+# the target root are argv — `curtin in-target` cannot see /cdrom).
+# Extracts the staged services tarball from the install media, lays
+# out the binaries + units, and enables them (symlink-only; the units
+# start on first boot):
 #   /usr/lib/albireo/{twin-service,gateway,watcher}
 #   /etc/systemd/system/{twin-service,gateway,watcher}.service
 #   /etc/albireo/gateway.env   (key path, empty by default)
 #
 # Roots are parameterized so this runs identically on the build host
-# (for tests) and inside the target (for the install).
+# (for tests) and inside the target (for the install). The archive is
+# plain tar.gz: gzip is in the Ubuntu live-server base, the zstd CLI
+# is not guaranteed.
 set -euo pipefail
 
-ARCHIVE="${1:?usage: install-services.sh ARCHIVE.tar.zst [TARGET_ROOT]}"
+ARCHIVE="${1:?usage: install-services.sh ARCHIVE.tar.gz [TARGET_ROOT]}"
 ROOT="${2:-/}"
 ROOT="${ROOT%/}"
 
@@ -60,10 +65,10 @@ chmod 0755 "$ROOT/var/lib/albireo"
 mkdir -p "$ROOT/run/albireo"
 chmod 0755 "$ROOT/run/albireo"
 
-echo "→ enabling services"
+echo "→ enabling services (symlink-only; the units start on first boot)"
 if [ "$ROOT" = "/" ]; then
     systemctl daemon-reload
-    systemctl enable --now twin-service.service gateway.service watcher.service
+    systemctl enable twin-service.service gateway.service watcher.service
 else
     # --offline under a chroot-style target root; `enable` is symlink-only.
     systemctl --root="$ROOT" enable twin-service.service gateway.service watcher.service

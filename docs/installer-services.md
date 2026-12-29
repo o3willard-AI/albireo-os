@@ -16,23 +16,28 @@ in `installer/build-services.sh` and the install step in
 | `gateway` | `go build` | `models.json` is **`go:embed`-ed** — the default registry rides inside the binary. There is no separate registry file to install. |
 | `watcher` | `go build` | stdlib only. |
 
-Output: `$WORKDIR/stage/albireo-services.tar.zst` containing
+Output: `$WORKDIR/stage/albireo-services.tar.gz` containing
 `bin/{twin-service,gateway,watcher}`, `systemd/*.service` and
 `default-config/gateway.env`. `build-iso.sh` maps that tarball (and
 `install-services.sh`) onto the ISO at `/albireo/`.
 
-## Install (subiquity late-commands, in-target)
+## Install (subiquity late-commands, on the live system)
 
 `installer/autoinstall.yaml` runs, after `systemctl enable ssh` and
 **before the btrfs pivot**:
 
 ```sh
-/albireo/install-services.sh /albireo/albireo-services.tar.zst /
+/cdrom/albireo/install-services.sh /cdrom/albireo/albireo-services.tar.gz /target
 ```
 
-(`install-services.sh` extracts, installs, and enables; the `||` fallback
-keeps the install alive when the media lacks the tarball — it logs to
-`/root/install-services.log`.)
+Bare late-command (not `curtin in-target`): the ISO's `/albireo` is
+mounted on the **live** system at `/cdrom/albireo/`, and the chroot has
+no `/cdrom` bind-mount — `in-target` looked for the tarball at
+`/albireo/` inside the target and never found it (wi-albireo-13-fix).
+The script installs into the `/target` root; `ROOT=/target` takes its
+`systemctl --root=` enable branch (symlink-only — the units start on
+first boot, not in the installer). The transport is plain `tar.gz`:
+gzip is in the Ubuntu live-server base, the zstd CLI is not.
 
 ### Layout on the installed system
 

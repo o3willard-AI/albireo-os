@@ -10,7 +10,7 @@
 #          file to install)
 # watcher: go build
 #
-# Output: $WORKDIR/stage/albireo-services.tar.zst with
+# Output: $WORKDIR/stage/albireo-services.tar.gz with
 #   bin/{twin-service,gateway,watcher}, systemd/*.service, and
 #   default-config/gateway.env (documents the key path; empty by
 #   default, first-boot LLM gate fills it).
@@ -22,10 +22,14 @@ HERE="$(cd "$(dirname "$0")" && pwd)"        # installer/
 REPO="$(cd "$HERE/.." && pwd)"                # repo root
 WORKDIR="${1:-${ALBIREO_WORKDIR:-$HERE/build}}"
 STAGE="$WORKDIR/stage"
-ARCHIVE="$STAGE/albireo-services.tar.zst"
+# Plain tar.gz, deliberately: the Ubuntu live-server environment ships
+# gzip but not the zstd CLI, so a .tar.zst would risk failing extraction
+# at install time. The ~100 MB+ binaries compress less well than zstd
+# but the ISO has room (wi-albireo-13-fix).
+ARCHIVE="$STAGE/albireo-services.tar.gz"
 
 command -v cargo >/dev/null || echo "NOTE: cargo not on PATH — the twin build may fail here; it must run on a host with the Rust toolchain (or prebuilt binaries staged)."
-command -v zstd >/dev/null || echo "NOTE: zstd not on PATH — falling back to tar.gz for the archive (install-services.sh accepts both)."
+command -v gzip >/dev/null || echo "NOTE: gzip not on PATH — the tarball needs it (it is on the Ubuntu live-server base)."
 
 mkdir -p "$STAGE/bin" "$STAGE/systemd" "$STAGE/default-config"
 
@@ -61,13 +65,9 @@ cat > "$STAGE/default-config/gateway.env" <<'EOF'
 # ALBIREO_GATEWAY_ALLOWED_UIDS=
 EOF
 
-# ── 5. pack ────────────────────────────────────────────────────────
-if command -v zstd >/dev/null; then
-    tar -C "$STAGE" -I zstd -cf "$ARCHIVE" bin systemd default-config
-else
-    tar -C "$STAGE" -czf "$STAGE/albireo-services.tar.gz" bin systemd default-config
-    ARCHIVE="$STAGE/albireo-services.tar.gz"
-fi
+# ── 5. pack (plain tar.gz — gzip is in the Ubuntu live-server base;
+#     the zstd CLI is not guaranteed there) ─────────────────────────
+tar -C "$STAGE" -czf "$ARCHIVE" bin systemd default-config
 echo "✓ $ARCHIVE"
 tar -tf "$ARCHIVE" | sed 's/^/  /'
 file "$STAGE/bin/twin-service" "$STAGE/bin/gateway" "$STAGE/bin/watcher" \

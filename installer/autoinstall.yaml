@@ -125,16 +125,13 @@ autoinstall:
     - curtin in-target -- bash -c 'echo "albireo-installer-foundation (wi-albireo-12-fix)" > /etc/albireo-release'
     - curtin in-target -- systemctl enable ssh
 
-    # ── install the M1 services (wi-albireo-13) ───────────────────
-    # The ISO carries /albireo/albireo-services.tar.zst plus the
-    # installer-script below it (built from this repo:
-    # installer/build-services.sh). late-commands extracts it into the
-    # target and enables the units: twin-service (live AT-SPI),
-    # gateway (localhost model router, embedded models.json) and
-    # watcher. The gateway's API-key path is /etc/albireo/gateway.env
-    # (empty default; the first-boot LLM gate fills it). The || fallback
-    # keeps the install alive when the ISO was built without services.
-    - curtin in-target -- bash -c '/albireo/install-services.sh /albireo/albireo-services.tar.zst / || echo "install-services deferred (no tarball)" >> /root/install-services.log'
+    # ── install the M1 services (wi-albireo-13-fix) ────────────────
+    # Runs on the LIVE system (bare command — the ISO's /albireo is
+    # visible at /cdrom/albireo there), installing into the target
+    # root. `curtin in-target` would not work: the chroot has no
+    # /cdrom bind-mount. ROOT=/target takes the script's --root=
+    # enable branch (symlink-only; services start on first boot).
+    - /cdrom/albireo/install-services.sh /cdrom/albireo/albireo-services.tar.gz /target
 
     # ── detach everything mounted under /target so the pivot's
     #    cleanup can never cross a filesystem boundary ─────────────

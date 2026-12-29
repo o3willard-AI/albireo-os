@@ -74,6 +74,7 @@ xorriso -osirrox on \
     -indev  "$BASE_ISO" \
     -outdev "$OUT_ISO" \
     -map "$OVERLAY/albireo" /albireo \
+    -map "$HERE/autoinstall.yaml" /autoinstall.yaml \
     -map "$OVERLAY/boot/grub/grub.cfg" /boot/grub/grub.cfg \
     -boot_image any replay \
     || die "xorriso repack failed"

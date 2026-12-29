@@ -59,13 +59,22 @@ chown root:root "$ROOT/var/lib/albireo" 2>/dev/null || true
 chmod 0755 "$ROOT/var/lib/albireo"
 
 # The signed, dated model-advice list: ONE read path
-# (AdviceListPath=/var/lib/albireo/model-advice.json in the client's
-# llmsetup.go). The manifest lands beside it — advice.Load verifies
-# the file against the manifest next to it.
-if [ -f "$WORK/model-advice/model-advice.json" ] && [ -f "$WORK/model-advice/advice-list.sha256" ]; then
+# (AdviceListPath=/var/lib/albireo/advice-list.json in the client's
+# llmsetup.go). The manifest lands beside it — modeladvice.Load
+# verifies the file against the manifest next to it AND against the
+# digest compiled into the client, and it matches on the FILE NAME, so
+# the list is installed under the name the manifest records
+# (advice-list.json, modeladvice.ListFile). Nothing renames it: an
+# archive staged under another name installs no list at all, and the
+# llm step says so, rather than installing a pair that cannot verify.
+if [ -f "$WORK/model-advice/advice-list.json" ] && [ -f "$WORK/model-advice/advice-list.sha256" ]; then
     echo "→ installing the model-advice list to /var/lib/albireo"
-    install -m 0644 "$WORK/model-advice/model-advice.json" "$ROOT/var/lib/albireo/model-advice.json"
+    install -m 0644 "$WORK/model-advice/advice-list.json" "$ROOT/var/lib/albireo/advice-list.json"
     install -m 0644 "$WORK/model-advice/advice-list.sha256" "$ROOT/var/lib/albireo/advice-list.sha256"
+else
+    # Not fatal (the same posture as the client binary above), but said
+    # out loud: without the list, advice mode can only fail.
+    echo "NOTE: the archive carries no model-advice list; advice mode will refuse" >&2
 fi
 
 echo "→ installing systemd units"

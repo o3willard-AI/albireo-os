@@ -12,7 +12,9 @@ Before=getty.target
 # llm/verify/finish) talks to models ONLY through the gateway's socket
 # (/run/albireo/gateway.sock — hence After=gateway.service), and the
 # signed model-advice list (AdviceListPath=/var/lib/albireo/
-# model-advice.json) plus the key/token-limit path (/etc/albireo/
+# advice-list.json — read through modeladvice.Load, which verifies it
+# against the manifest beside it and the digest compiled into this
+# binary) plus the key/token-limit path (/etc/albireo/
 # gateway.env — the SAME path the gateway unit reads) make the
 # gate's writes effective via restartGatewayService().
 #

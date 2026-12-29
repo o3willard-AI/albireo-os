@@ -15,13 +15,32 @@ Per product-spec §"Installation and hardware":
 
 - **Mode** — `local`, `cloud`, or `both` (required).
 - **Name or advice** — name a model alias, or set `advice: true` to
-  compare candidates from the model-advice list
-  (`/var/lib/albireo/model-advice.json`, schema
-  `{"models":[{alias, note, price_note, privacy_note}]}`). The signed,
-  dated list is a later slice's deliverable (T6); the comparison
-  machinery ships now: every advice candidate is verified, and passers
-  are ranked by checks passed, then latency, with the price/privacy
-  notes carried along for display.
+  compare the candidates in the release's model-advice list
+  (`/var/lib/albireo/advice-list.json`). The list is read through
+  `modeladvice.Load`, so the canonical byte form, the digest in the
+  `advice-list.sha256` beside it **and** the digest compiled into the
+  client are all checked before one candidate is shown; a list edited on
+  the machine is refused with the digest error (wi-albireo-18 — before
+  it, this step read the file itself and checked nothing). The list's
+  own format is documented in `docs/installer-model-advice.md`
+  (`albireo-model-advice/1`: per-model scores with their bases,
+  verification state, quoted prices). This step maps each model onto
+  `{alias, note, price_note, privacy_note}` for display — the alias is
+  the model's id, the price note states a cloud model's quoted price (or
+  a local model's absence of a metered cost), and the privacy note states
+  the score with its basis, so an unscored model says it is unscored
+  rather than rendering a 0. Every candidate is then verified and passers
+  are ranked by checks passed, then latency.
+- **The alias the gate asks for is the model's id**, and the gateway
+  resolves aliases from its own embedded registry
+  (`services/gateway/models.json`). A candidate the gateway does not
+  serve therefore fails that candidate's checks with the gateway's own
+  `unknown_alias` — recorded as a failed check carrying that message, not
+  dropped from the list (the rule the "everything goes through the
+  gateway" section below states). Turning a candidate into a passer is
+  the step that makes it servable (the registry the gateway is pointed at
+  — `ALBIREO_MODEL_REGISTRY` — or the local server's model); until then,
+  the ranked failures are what the person sees.
 - **Token limit** — a positive whole number for cloud modes; written to
   `/etc/albireo/gateway.env` (`ALBIREO_TOKEN_LIMIT`), the only file the
   gateway reads it from, applied by restarting `gateway.service` at the
@@ -102,7 +121,11 @@ moves on a passing report.
   planted check must fail it), and an unknown alias. Plus: setup
   validation (mode/name-or-advice/limit rules), advice ranking, the
   gateway.env edit preserving the key line, and the refuse/complete
-  enforcement both ways. **52 tests, 0 failures; `go vet` and
+  enforcement both ways, plus the advice trust chain
+  (`advice_trust_chain_test.go`: the sealed list is what advice mode reads, a
+  tampered list is refused by the pin, a reformatted one by the canonical check,
+  the file name must match the manifest, and the packaging must install both
+  files under it). **60 tests, 0 failures; `go vet` and
   `gofmt` clean.**
 - **Live-gateway integration test** (`gateway_live_test.go`,
   env-gated): runs the gate against a REAL gateway binary over its

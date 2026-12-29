@@ -65,6 +65,17 @@ The models named in the list (Qwen2.5 3B/14B/32B Q4_K_M, Qwen3.8 27B, Qwen3.8
 Flash) are weights and hosted services, not vendored code: no weights are
 committed, and serving them reuses llama.cpp as recorded at milestone 1.
 
+### The first-boot consumer (wi-albireo-18)
+
+**No new components.** Wiring the trust chain into the first-boot LLM step adds
+no dependency: the consumer imports the client's own `modeladvice` package
+(already part of this module, `installer/client/go.mod`),
+`installer/build-services.sh` and `installer/install-services.sh` copy the same
+two files they already staged (under the name the manifest records), and nothing
+upstream is pulled in. The step's model path stays the gateway recorded above —
+the advice list is data read through `modeladvice.Load`, not a second route to a
+model.
+
 ## Earlier milestones (recorded for completeness)
 
 | Component | Version | Purpose | Why reuse | License |

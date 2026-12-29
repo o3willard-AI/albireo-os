@@ -14,6 +14,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/o3willard-AI/albireo-os/installer/client/modeladvice"
 )
 
 // llmChoice is what the setup step captured.
@@ -24,8 +26,12 @@ type llmChoice struct {
 	TokenLimit int64  `json:"token_limit"` // cloud budget (0 = unset)
 }
 
-// adviceEntry is one row of the model-advice list (the signed, dated
-// list is a later slice's deliverable; the schema is fixed here).
+// adviceEntry is one row of the comparison the advice mode runs: the
+// model the gateway is asked to verify, plus the notes the release's
+// list carries for display (price and privacy). It is deliberately a
+// small shape — the list itself (installer/client/modeladvice) owns
+// everything else, including the scores' bases and the verification
+// state, and this step only needs what it shows.
 type adviceEntry struct {
 	Alias string `json:"alias"`
 	Note  string `json:"note"`
@@ -36,9 +42,16 @@ type adviceEntry struct {
 // The paths the setup persists to. Variables (not constants) so
 // tests can point them at a sandbox; the production defaults are the
 // installed system's paths.
+//
+// AdviceListPath is the release's model-advice list, and its base name
+// is load-bearing: modeladvice.VerifyDigests matches the name recorded
+// in the manifest beside it (modeladvice.ListFile), and the packaging
+// (installer/build-services.sh + install-services.sh) installs both
+// files under exactly those names. Rename one and the verification
+// fails with "records a digest for advice-list.json, not <other>".
 var (
 	llmSetupPath   = "/var/lib/albireo/llm-setup.json"
-	AdviceListPath = "/var/lib/albireo/model-advice.json"
+	AdviceListPath = "/var/lib/albireo/" + modeladvice.ListFile
 	gatewayEnvPath = "/etc/albireo/gateway.env"
 )
 
@@ -174,23 +187,84 @@ func writeGatewayEnvTokenLimit(limit int64) error {
 	return os.WriteFile(gatewayEnvPath, []byte(strings.Join(lines, "\n")), 0640)
 }
 
-// adviceCandidates reads the model-advice list; the signed list is a
-// later slice's deliverable, but the comparison machinery ships now.
+// adviceCandidates reads the release's model-advice list through its
+// trust chain and maps it onto the comparison's own shape.
+//
+// modeladvice.Load is the whole point: it checks the file's canonical
+// byte form, the digest recorded in advice-list.sha256 beside it, AND
+// the digest compiled into this build (modeladvice.PinnedDigest). A
+// list edited on the machine therefore cannot reach the comparison,
+// even when the manifest next to it was edited to match — which is
+// why this must not read the file itself. Every failure is returned
+// with the path the person can look at; nothing is repaired.
 func adviceCandidates() ([]adviceEntry, error) {
-	raw, err := os.ReadFile(AdviceListPath)
+	list, err := modeladvice.Load(AdviceListPath)
 	if err != nil {
 		return nil, fmt.Errorf("advice list %s is required for advice mode (the signed, dated list ships with the OS): %w", AdviceListPath, err)
 	}
-	var entries struct {
-		Models []adviceEntry `json:"models"`
+	// No emptiness check here: modeladvice.Load validates the list before it
+	// returns (an empty list is refused with "advice list carries no models"),
+	// and a second guard would be a check no test could reach.
+	candidates := make([]adviceEntry, 0, len(list.Models))
+	for _, model := range list.Models {
+		candidates = append(candidates, adviceEntryFromModel(model))
 	}
-	if err := json.Unmarshal(raw, &entries); err != nil {
-		return nil, fmt.Errorf("decode advice list: %w", err)
+	return candidates, nil
+}
+
+// adviceEntryFromModel maps one list model onto the shape the
+// comparison uses.
+//
+// Alias is the model's ID: it is the name the list gives the model,
+// and it is what this step asks the gateway for. The gateway resolves
+// aliases from its own registry (services/gateway/models.json, embedded
+// and read-only), so a candidate the gateway does not serve fails that
+// candidate's checks with the gateway's own code (`unknown_alias`) —
+// the gate records a denial as a failed check with the gateway's
+// message attached, rather than dropping the candidate silently. The
+// ranked failure list is what the person sees in that case.
+func adviceEntryFromModel(model modeladvice.Model) adviceEntry {
+	note := model.Notes
+	if note == "" {
+		note = model.Name
 	}
-	if len(entries.Models) == 0 {
-		return nil, fmt.Errorf("advice list %s has no models", AdviceListPath)
+	return adviceEntry{
+		Alias: model.ID,
+		Note:  note,
+		Price: advicePriceNote(model),
+		Priv:  advicePrivacyNote(model),
 	}
-	return entries.Models, nil
+}
+
+// advicePriceNote states the cost in the list's own terms: a cloud
+// model's quoted price with the date it was quoted and where from, or
+// a local model's absence of a metered cost. An unpriced model says so
+// instead of showing a zero.
+func advicePriceNote(model modeladvice.Model) string {
+	if model.Kind == modeladvice.KindLocal {
+		return "no metered cost — it runs on this computer"
+	}
+	if model.Pricing == nil {
+		return "no price recorded in this release's list"
+	}
+	return fmt.Sprintf("%s %s per million input tokens, %s per million output (quoted %s, %s)",
+		model.Pricing.InputPerMTok, model.Pricing.Currency,
+		model.Pricing.OutputPerMTok, model.Pricing.QuotedOn, model.Pricing.Source)
+}
+
+// advicePrivacyNote states the privacy score with its basis. The
+// list's rule is that an unknown score is never shown as a low one, so
+// an unscored model says it is unscored rather than rendering a 0.
+func advicePrivacyNote(model modeladvice.Model) string {
+	value, known := model.Scores.Privacy.Number()
+	switch {
+	case !known:
+		return "not scored by this release's list"
+	case model.Scores.Privacy.Note != "":
+		return fmt.Sprintf("%d/100 (%s) — %s", value, model.Scores.Privacy.Basis, model.Scores.Privacy.Note)
+	default:
+		return fmt.Sprintf("%d/100 (%s)", value, model.Scores.Privacy.Basis)
+	}
 }
 
 // runVerification runs the gate for the chosen model, or — in advice

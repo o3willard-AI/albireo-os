@@ -1,0 +1,23 @@
+[Unit]
+Description=Albireo twin service (live AT-SPI source, the screen twin)
+Requires=graphical-session.target
+After=graphical-session.target
+
+[Service]
+# The live desktop source: --live attaches to the real session's
+# accessibility bus and emits the actual desktop. Without the session
+# bus it exits non-zero; it never degrades to a simulated twin.
+User=albireo
+ExecStart=/usr/lib/albireo/twin-service --live --stream
+Restart=on-failure
+RestartSec=3
+# The twin is held in memory only (in-memory-only requirement).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+# Note: no network. The twin must be unreachable for cloud calls by
+# construction — it has no LLM or network key anywhere near it.
+
+[Install]
+WantedBy=graphical-session.target

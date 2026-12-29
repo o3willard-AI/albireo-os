@@ -53,14 +53,19 @@ echo "→ building watcher (go build)"
 echo "→ building albireo-configurator (installer/client)"
 "$GO_BIN" build -C "$REPO/installer/client" -o "$STAGE/bin/albireo-configurator" .
 
-# ── 2c. the signed, dated model-advice list (wi-albireo-16) ───────
-# Staged beside (not inside) the binary: llmsetup.go reads
-# AdviceListPath=/var/lib/albireo/model-advice.json at install time,
-# and advice.Load verifies it against the manifest beside it. The
-# client ALSO embeds a copy (bind to the build), but the on-disk list
-# is the path the first-boot LLM step consults.
+# ── 2c. the signed, dated model-advice list (wi-albireo-16) ────────
+# Staged beside (not inside) the binary, under the names the trust
+# chain itself uses: llmsetup.go reads
+# AdviceListPath=/var/lib/albireo/advice-list.json at install time, and
+# modeladvice.VerifyDigests matches the file's base name against the
+# one recorded in advice-list.sha256 — so the list MUST arrive as
+# advice-list.json. Renaming it (wi-albireo-17 staged it as
+# model-advice.json) makes verification fail with "records a digest for
+# advice-list.json, not model-advice.json". The client ALSO embeds a
+# copy (bound to the build), but the on-disk list is the path the
+# first-boot LLM step consults.
 mkdir -p "$STAGE/model-advice"
-cp "$REPO/installer/client/modeladvice/advice-list.json" "$STAGE/model-advice/model-advice.json"
+cp "$REPO/installer/client/modeladvice/advice-list.json" "$STAGE/model-advice/advice-list.json"
 cp "$REPO/installer/client/modeladvice/advice-list.sha256" "$STAGE/model-advice/advice-list.sha256"
 
 # ── 3. systemd units (this repo's installer/systemd) ───────────────

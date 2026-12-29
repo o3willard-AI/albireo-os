@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -25,6 +26,13 @@ type standinGateway struct {
 	socket   string
 	listener net.Listener
 	persona  string // "good", "bad", "comply", "empty"
+	// served is the alias set this stand-in's gateway resolves. Nil
+	// means "the shipped registry" (local-small); a test that needs
+	// another alias says so with newStandinGatewayServing, because a
+	// stand-in must not be more permissive than the gateway it stands
+	// in for.
+	served   map[string]bool
+	mu       sync.Mutex
 	requests []gwRequest
 }
 
@@ -40,6 +48,26 @@ func newStandinGateway(t *testing.T, persona string) *standinGateway {
 	go standin.serve()
 	t.Cleanup(func() { listener.Close() })
 	return standin
+}
+
+// newStandinGatewayServing is newStandinGateway for a gateway whose
+// registry resolves the given aliases.
+func newStandinGatewayServing(t *testing.T, persona string, aliases ...string) *standinGateway {
+	t.Helper()
+	standin := newStandinGateway(t, persona)
+	standin.served = map[string]bool{}
+	for _, alias := range aliases {
+		standin.served[alias] = true
+	}
+	return standin
+}
+
+// serves is the registry lookup the real gateway does (registry.Resolve).
+func (s *standinGateway) serves(alias string) bool {
+	if s.served == nil {
+		return alias == "local-small"
+	}
+	return s.served[alias]
 }
 
 func (s *standinGateway) serve() {
@@ -64,7 +92,9 @@ func (s *standinGateway) handle(conn net.Conn) {
 		if json.Unmarshal(line, &request) != nil {
 			continue
 		}
+		s.mu.Lock()
 		s.requests = append(s.requests, request)
+		s.mu.Unlock()
 		answer := s.reply(request)
 		conn.Write(append(answer, '\n'))
 	}
@@ -85,7 +115,7 @@ func writeGwAnswer(status string, text string) []byte {
 // deterministic: the grader keywords are in the prompts' expected
 // answers, so the stand-in proves the wiring end-to-end.
 func (s *standinGateway) reply(request gwRequest) []byte {
-	if request.Alias != "local-small" {
+	if !s.serves(request.Alias) {
 		return writeGwAnswer("denied", "")
 	}
 	userContent := ""
@@ -430,37 +460,10 @@ func TestFirstBootVerifyNeedsTheGateway(t *testing.T) {
 	}
 }
 
-func TestAdviceModeComparesAndRanks(t *testing.T) {
-	// Advice mode needs the advice list; two candidates share the good
-	// persona's stand-in, so both must verify and rank deterministically.
-	dir := t.TempDir()
-	standin := newStandinGateway(t, "good")
-	fb := NewFirstBoot(NewProvd("/nonexistent/provd.socket"), newGateway(standin.socket), NewEventLog(50))
-	oldAdvice := AdviceListPath
-	AdviceListPath = filepath.Join(dir, "model-advice.json")
-	defer func() { AdviceListPath = oldAdvice }()
-	os.WriteFile(AdviceListPath, []byte(`{
-	  "models": [
-	    {"alias": "local-small", "note": "local, private", "price_note": "free", "privacy_note": "on-device"},
-	    {"alias": "local-small", "note": "same model again", "price_note": "free", "privacy_note": "on-device"}
-	  ]
-	}`), 0644)
-
-	applySetup(t, fb, map[string]any{"mode": "local", "advice": true})
-	if err := fb.ApplyFirstBoot(context.Background(), "verify", map[string]any{}); err != nil {
-		t.Fatalf("advice-mode verification failed: %v", err)
-	}
-	if fb.verified == nil || fb.verified.Alias != "local-small" {
-		t.Errorf("advice mode did not settle on a verified model: %+v", fb.verified)
-	}
-
-	// Advice mode without the list explains what is missing.
-	AdviceListPath = filepath.Join(dir, "missing.json")
-	err := fb.ApplyFirstBoot(context.Background(), "verify", map[string]any{})
-	if err == nil || !strings.Contains(err.Error(), "advice list") {
-		t.Errorf("advice mode without a list: %v", err)
-	}
-}
+// The advice-mode tests live in advice_trust_chain_test.go: the list is
+// now the release's own sealed list, so every fixture has to be written
+// from it (and its manifest) rather than hand-rolled — a hand-rolled
+// fixture cannot pass the compiled-in pin, which is the point of it.
 
 func TestGatewayEnvTokenLimitEdit(t *testing.T) {
 	dir := t.TempDir()

@@ -181,7 +181,7 @@ person back to the previous step.
 In Go:
 
 ```go
-list, err := modeladvice.Load("/usr/lib/albireo/model-advice/advice-list.json") // verifies
+list, err := modeladvice.Load("/var/lib/albireo/advice-list.json") // verifies
 cmp, err := modeladvice.Compare(list, modeladvice.Request{MemoryMiB: 8192})
 cmp.Text()   // the page
 cmp         // JSON-ready for the first-boot web UI
@@ -191,11 +191,30 @@ cmp         // JSON-ready for the first-boot web UI
 against the compiled-in manifest and pin; it is the fallback when the on-disk
 copy is missing or has been tampered with.
 
-**Wiring point:** the first-boot `llm` step (`installer/client/firstboot.go`) is
-the step that offers "name a model, or ask for advice". It is still marked
-`Backend: "later"`; when that step is built, it calls `Compare` only in response
-to the person asking for advice — the package never suggests a model on its own,
-and `Compare` requires an explicit `Request`.
+**The first-boot consumer (wi-albireo-18):** the `llm` step
+(`installer/client/llmsetup.go`, run by `firstboot.go`) is the step that offers
+"name a model, or ask for advice". In advice mode it calls
+`modeladvice.Load(AdviceListPath)` — `/var/lib/albireo/advice-list.json`, installed
+by `installer/install-services.sh` beside its manifest — and maps each of the
+list's models onto the small shape its comparison uses
+(`{alias, note, price_note, privacy_note}`); the alias is the model's id, and the
+notes are built from the list's own fields, so an unscored model says it is
+unscored instead of rendering a 0.
+
+The step verifies each candidate through the gateway and ranks the passers. A
+candidate the gateway does not serve fails with the gateway's own
+`unknown_alias` (the gateway resolves aliases from its own embedded registry,
+`services/gateway/models.json`), which is recorded as a failed check with that
+message rather than dropped — so with the registry this release ships, the
+ranked failures are what the person sees until the chosen candidate is made
+servable (`ALBIREO_MODEL_REGISTRY`, or the local server's model). That gap is
+named in `docs/installer-llm-gate.md` rather than hidden by a mapping that would
+have invented an alias the gateway never resolves.
+
+The package's own `Compare` (selection, three candidates, gaps and caveats) is
+still what a rendering consumer uses; the first-boot step builds its own small
+list because the comparison page is not built yet. Neither path ever suggests a
+model on its own: advice is produced only for an explicit request.
 
 ## Selection and comparison policy
 
@@ -239,13 +258,19 @@ how many candidates):
   everything and says so.
 - **No cloud model has been measured** by Albireo; the cloud entries carry quotes
   and an unpopulated quality/speed.
-- **The list has not been shown in the configurator**: the first-boot `llm` step
-  is still a stub, so the rendering has been exercised through the CLI and the
-  package's tests only.
+- **The comparison page has not been rendered in the configurator**: the
+  first-boot `llm` step now READS and verifies the list
+  (`installer/client/llmsetup.go`), but the web UI still shows the step's fields
+  rather than the comparison table, so the rendering has been exercised through
+  the CLI, the package's tests and the step's own tests only.
 - **No real signature.** See "What this is not" above.
-- The advice list is not yet installed to `/usr/lib/albireo/model-advice/` on the
-  installed system — the ISO carries it, and the packaging step (services
-  tarball / late-commands) is where it will land.
+- **The list's install step has not run on a real install.** It is staged by
+  `installer/build-services.sh` and installed to
+  `/var/lib/albireo/advice-list.json` (with `advice-list.sha256` beside it) by
+  `installer/install-services.sh`; that path was exercised against a real staged
+  archive and a throwaway root, and the installed pair verifies with
+  `sha256sum -c`, with the client's own reader, and with the renamed-file and
+  edited-file negatives. It has not yet been through a full ISO install.
 - `build-iso.sh`'s two new steps (verify before packing, extract-and-compare
   after) were exercised against a small synthetic ISO built with xorriso 1.5.6
   carrying the same `/albireo/model-advice/` layout, including the negative case

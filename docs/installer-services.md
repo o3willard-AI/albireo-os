@@ -54,9 +54,14 @@ gzip is in the Ubuntu live-server base, the zstd CLI is not.
     — the SAME file the configurator's llm setup writes the token
       limit to (installer/client/llmsetup.go: gatewayEnvPath)
 /var/lib/albireo/                    gateway token-countdown state
-    ├── model-advice.json          the signed model-advice list (ONE read
-    │                                path: llmsetup.go AdviceListPath)
-    └── advice-list.sha256         the integrity manifest beside it
+    ├── advice-list.json           the release's dated model-advice list,
+    │                                read through modeladvice.Load (ONE read
+    │                                path: llmsetup.go AdviceListPath), which
+    │                                verifies it against the manifest beside it
+    │                                AND the digest compiled into the client
+    └── advice-list.sha256         the integrity manifest beside it (its
+                                     second field is advice-list.json — the
+                                     names must match, so nothing renames it)
 /run/albireo/                       runtime sockets (systemd RuntimeDirectory)
 ```
 

@@ -1,0 +1,170 @@
+#cloud-config
+# Albireo OS — subiquity autoinstall (wi-albireo-12-fix)
+#
+# Non-interactive disk install to Btrfs with separate `system` and
+# `home` subvolumes plus a working bootloader, corrected against the
+# installer actually shipped in ubuntu-26.04.1-live-server-amd64
+# (subiquity snap r7403, curtin 23.1.1 — verified by extracting the
+# snap from the ISO).
+#
+# Why the subvolumes are created in late-commands, not storage.config:
+# curtin gained its `type: subvolume` storage action in Oct/Nov 2026
+# and subiquity's model support in Sep 2026 — BOTH AFTER the installer
+# snap shipped in 26.04.1 (squashfs dated 2026-08-24). The shipped
+# curtin has no subvolume handler at all (grep of the snap: zero
+# matches), and the shipped subiquity model logs "ignoring unknown
+# action type" and DROPS the actions — which is exactly the verified
+# failure: the mounts reach curtin referencing subvolumes that were
+# never created. The pivot below is therefore done with tools the
+# shipped installer has: curtin installs to the btrfs top level (the /
+# mount carries no subvol= option), then a CoW snapshot of the
+# installed tree becomes the `system` subvolume, `home` is created the
+# same way, fstab gains the subvol= options, and `system` is set as
+# the filesystem's default subvolume so GRUB and the kernel resolve
+# every path inside it with no extra rootflags.
+#
+# When the installer snap is refreshed to a version carrying curtin's
+# subvolume action (≥ the Oct 2026 commit), this file can switch back
+# to declarative `type: subvolume` storage actions.
+
+autoinstall:
+  version: 1
+
+  # Fully non-interactive; reboot into the installed system at the end.
+  shutdown: reboot
+
+  locale: en_US.UTF-8
+
+  identity:
+    hostname: albireo
+    username: albireo
+    # openssl passwd -6 of "albireo" — the M1 QA credential. TEST ONLY:
+    # change before any real install.
+    password: "$6$rounds=4096$albireosalt$62LG5gaqOyh9D40KpU1D32aodwevZJ4yDrO9N9yxseesXrC00/b3UncvI5lwR0ujyz3wkyVZQbpTd38mmXnNz/"
+
+  ssh:
+    install-server: true
+    allow-pw: true
+
+  # Network: DHCP on every ethernet NIC by default. On a static-only
+  # network, replace `dhcp4: true` with the site's values, e.g.:
+  #   any-nic:
+  #     match: {name: "e*"}
+  #     addresses: [192.168.1.50/24]
+  #     routes: [{to: default, via: 192.168.1.1}]
+  #     nameservers: {addresses: [192.168.1.1]}
+  network:
+    version: 2
+    ethernets:
+      any-nic:
+        match:
+          name: "e*"
+        dhcp4: true
+        optional: true
+
+  storage:
+    config:
+      # The whole (single) disk: GPT, wiped, GRUB device.
+      - id: root-disk
+        type: disk
+        ptable: gpt
+        wipe: superblock-recursive
+        preserve: false
+        grub_device: true
+        match:
+          size: largest
+
+      # EFI System Partition — the bootloader's home.
+      - id: efi-partition
+        type: partition
+        device: root-disk
+        size: 1G
+        flag: boot
+        grub_device: true
+
+      - id: efi-filesystem
+        type: format
+        fstype: fat32
+        volume: efi-partition
+        label: EFI
+
+      # One Btrfs filesystem on the rest of the disk.
+      - id: root-partition
+        type: partition
+        device: root-disk
+        size: -1
+
+      - id: root-filesystem
+        type: format
+        fstype: btrfs
+        volume: root-partition
+        label: albireo-root
+
+      # NOTE: no subvol= options here — the shipped curtin cannot
+      # create subvolumes at mount time (see the header). The install
+      # mounts the btrfs top level; the pivot below moves the tree
+      # into the `system` subvolume and rewrites fstab.
+      - id: efi-mount
+        type: mount
+        device: efi-filesystem
+        path: /boot/efi
+
+      - id: root-mount
+        type: mount
+        device: root-filesystem
+        path: /
+        options: defaults
+
+  updates: security
+
+  packages:
+    - btrfs-progs
+
+  late-commands:
+    # ── before the pivot: marker + ssh ride into the snapshot ──────
+    - curtin in-target -- bash -c 'echo "albireo-installer-foundation (wi-albireo-12-fix)" > /etc/albireo-release'
+    - curtin in-target -- systemctl enable ssh
+
+    # ── detach everything mounted under /target so the pivot's
+    #    cleanup can never cross a filesystem boundary ─────────────
+    - umount /target/boot/efi 2>/dev/null || true
+    - umount /target/dev /target/proc /target/sys /target/run /target/cdrom 2>/dev/null || true
+
+    # ── the pivot ─────────────────────────────────────────────────
+    # 1. Snapshot the installed tree into the `system` subvolume
+    #    (instant, copy-on-write).
+    - btrfs subvolume snapshot /target /target/system
+
+    # 2. The `home` subvolume: park the top-level /home directory,
+    #    create the subvolume, move the pristine home content (from
+    #    the snapshot) into it, and leave an empty /home behind in
+    #    `system` as the mountpoint.
+    - mv /target/home /target/home.old
+    - btrfs subvolume create /target/home
+    - cp -a /target/system/home/. /target/home/
+    - rm -rf /target/system/home
+    - mkdir /target/system/home
+    - rm -rf /target/home.old
+
+    # 3. Delete the old top-level tree — CoW-shared with `system`, so
+    #    this frees almost nothing and is instant. -xdev keeps find
+    #    inside the btrfs even if something is still mounted.
+    - find /target -xdev -mindepth 1 -maxdepth 1 ! -name system ! -name home -exec rm -rf {} +
+
+    # 4. fstab: / gains subvol=system; /home is added on subvol=home
+    #    (same UUID — same filesystem).
+    - sed -i "/ \/ btrfs / s/defaults/defaults,subvol=system/" /target/system/etc/fstab
+    - ROOTUUID=$(grep " / btrfs " /target/system/etc/fstab | head -n1 | cut -d" " -f1); echo "$ROOTUUID /home btrfs defaults,subvol=home 0 2" >> /target/system/etc/fstab
+
+    # 5. `system` becomes the filesystem's default subvolume: GRUB's
+    #    prefix paths and the kernel's root= both resolve inside it,
+    #    with no rootflags needed.
+    - btrfs subvolume set-default /target/system
+
+    # 6. Compatibility symlinks at the top level so anything the
+    #    installer writes into /target after late-commands (install
+    #    logs, machine-id) lands in the right place inside `system`.
+    - ln -s system/var /target/var
+    - ln -s system/etc /target/etc
+    - ln -s system/boot /target/boot
+    - ln -s system/usr /target/usr

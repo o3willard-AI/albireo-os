@@ -38,10 +38,35 @@ fi
 [ -x "$WORK/bin/twin-service" ] || die "archive missing bin/twin-service"
 [ -x "$WORK/bin/gateway" ] || die "archive missing bin/gateway"
 [ -x "$WORK/bin/watcher" ] || die "archive missing bin/watcher"
+# The configurator is staged by the same build (wi-albireo-17): an
+# older archive would lack it. Tolerate absence (older ISO builds),
+# but a present-but-uninstallable client is a hard failure.
+HAVE_CLIENT=0
+[ -x "$WORK/bin/albireo-configurator" ] && HAVE_CLIENT=1
 
 echo "→ installing binaries to $BIN"
 mkdir -p "$BIN"
 install -m 0755 "$WORK/bin/twin-service" "$WORK/bin/gateway" "$WORK/bin/watcher" "$BIN/"
+if [ "$HAVE_CLIENT" = 1 ]; then
+    install -m 0755 "$WORK/bin/albireo-configurator" "$BIN/albireo-configurator"
+fi
+
+# State dir for the gateway's token countdown (gateway-state.json) AND
+# the model-advice list the configurator reads. Created before the
+# advice-list install below (which needs it).
+mkdir -p "$ROOT/var/lib/albireo"
+chown root:root "$ROOT/var/lib/albireo" 2>/dev/null || true
+chmod 0755 "$ROOT/var/lib/albireo"
+
+# The signed, dated model-advice list: ONE read path
+# (AdviceListPath=/var/lib/albireo/model-advice.json in the client's
+# llmsetup.go). The manifest lands beside it — advice.Load verifies
+# the file against the manifest next to it.
+if [ -f "$WORK/model-advice/model-advice.json" ] && [ -f "$WORK/model-advice/advice-list.sha256" ]; then
+    echo "→ installing the model-advice list to /var/lib/albireo"
+    install -m 0644 "$WORK/model-advice/model-advice.json" "$ROOT/var/lib/albireo/model-advice.json"
+    install -m 0644 "$WORK/model-advice/advice-list.sha256" "$ROOT/var/lib/albireo/advice-list.sha256"
+fi
 
 echo "→ installing systemd units"
 mkdir -p "$ROOT/etc/systemd/system"
@@ -54,11 +79,6 @@ if [ ! -f "$ETC/gateway.env" ]; then
     install -m 0640 "$WORK/default-config/gateway.env" "$ETC/gateway.env"
 fi
 
-# State dir for the gateway's token countdown (gateway-state.json).
-mkdir -p "$ROOT/var/lib/albireo"
-chown root:root "$ROOT/var/lib/albireo" 2>/dev/null || true
-chmod 0755 "$ROOT/var/lib/albireo"
-
 # Runtime dir owned at runtime by systemd (RuntimeDirectory=albireo);
 # a static /run/albireo is a fallback for the first boot before tmpfs
 # mounts settle. Sockets are created there by the units.
@@ -69,15 +89,29 @@ echo "→ enabling services (symlink-only; the units start on first boot)"
 if [ "$ROOT" = "/" ]; then
     systemctl daemon-reload
     systemctl enable twin-service.service gateway.service watcher.service
+    # The configurator runs on first boot after the gateway (the LLM
+    # gate talks over the gateway's socket). Multi-user target: on a
+    # server install there is no provd socket and no graphical session,
+    # so the unit is deliberately NOT gated on graphical-session —
+    # the llm/verify/finish steps need only the gateway + loopback.
+    if [ "$HAVE_CLIENT" = 1 ]; then
+        systemctl enable albireo-configurator.service
+    fi
 else
     # --offline under a chroot-style target root; `enable` is symlink-only.
     systemctl --root="$ROOT" enable twin-service.service gateway.service watcher.service
+    if [ "$HAVE_CLIENT" = 1 ]; then
+        systemctl --root="$ROOT" enable albireo-configurator.service
+    fi
 fi
 
-# Smoke the three binaries are present and runnable (exit codes, not
+# Smoke the binaries are present and runnable (exit codes, not
 # services): the units themselves start at first boot.
 for b in "$BIN/twin-service" "$BIN/gateway" "$BIN/watcher"; do
     [ -x "$b" ] || die "$b missing after install"
 done
+if [ "$HAVE_CLIENT" = 1 ]; then
+    [ -x "$BIN/albireo-configurator" ] || die "albireo-configurator missing after install"
+fi
 
 echo "✓ services installed under $ROOT"

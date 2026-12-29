@@ -1,0 +1,190 @@
+// Command advice is the model-advice list's own tool: it seals a list, verifies
+// a list, shows what a list knows, and renders the three-candidate comparison
+// the configurator shows.
+//
+// It is deliberately the same package the client imports, so the tool and the
+// client cannot disagree about what a valid, sealed list is.
+//
+//	advice list    -list <path>                 what the release's list carries
+//	advice digest  -list <path>                 the canonical-form digest
+//	advice verify  -list <path>                 manifest + pin verification
+//	advice compare -list <path> [flags]         the comparison
+//	advice seed    -list <path> [-pin pin.go]   maintainer: canonicalise + seal
+//
+// Exit codes: 0 ok, 1 a verification or comparison failure worth explaining,
+// 2 a usage error.
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/o3willard-AI/albireo-os/installer/client/modeladvice"
+)
+
+func main() {
+	prog := filepath.Base(os.Args[0])
+	if len(os.Args) < 2 {
+		usage(prog)
+		os.Exit(2)
+	}
+	cmd, args := os.Args[1], os.Args[2:]
+	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+	list := fs.String("list", modeladvice.ListFile, "the advice list to read")
+	kind := fs.String("kind", "any", "which models to compare: any, local or cloud")
+	require := fs.String("require", string(modeladvice.RequireMeasured), "how verified a candidate must be: measured or verified")
+	memory := fs.Int("memory-mib", 0, "the machine's memory in MiB; 0 means unknown, so nothing is excluded for memory")
+	want := fs.Int("want", modeladvice.DefaultWant, "how many candidates to compare")
+	asJSON := fs.Bool("json", false, "print the comparison as JSON (what the configurator consumes)")
+	pin := fs.String("pin", "pin.go", "where `seed` writes the generated pin")
+	_ = fs.Parse(args)
+
+	switch cmd {
+	case "list":
+		withList(*list, func(l *modeladvice.List) int {
+			fmt.Print(l.Summary())
+			fmt.Printf("\ncoverage\n%s", l.Coverage())
+			fmt.Printf("\ndigest %s\n", modeladvice.PinnedDigest)
+			return 0
+		})
+	case "digest":
+		data, err := os.ReadFile(*list)
+		fatal(err)
+		canonical, ok, err := modeladvice.CanonicalFormBytes(data)
+		fatal(err)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "%s is not in canonical form; %d bytes\n", *list, len(canonical))
+			os.Exit(1)
+		}
+		fmt.Printf("%s  %s\n", modeladvice.Digest(data), filepath.Base(*list))
+	case "verify":
+		withList(*list, func(l *modeladvice.List) int {
+			data, err := os.ReadFile(*list)
+			fatal(err)
+			fmt.Printf("verified %s: digest %s, list %s dated %s, %d models\n",
+				filepath.Base(*list), modeladvice.Digest(data), l.ListVersion, l.Released, len(l.Models))
+			fmt.Printf("pin: %s (release %s, dated %s)\n", modeladvice.PinnedDigest, modeladvice.PinnedListVersion, modeladvice.PinnedReleased)
+			return 0
+		})
+	case "compare":
+		withList(*list, func(l *modeladvice.List) int {
+			cmp, err := modeladvice.Compare(l, modeladvice.Request{
+				Kind:      modeladvice.KindOf(*kind),
+				MemoryMiB: *memory,
+				Require:   modeladvice.Requirement(*require),
+				Want:      *want,
+			})
+			if err != nil && !errors.Is(err, modeladvice.ErrNoCandidates) {
+				fmt.Fprintf(os.Stderr, "advice: %v\n", err)
+				return 2
+			}
+			if *asJSON {
+				enc := json.NewEncoder(os.Stdout)
+				enc.SetIndent("", "  ")
+				fatal(enc.Encode(cmp))
+			} else {
+				fmt.Print(cmp.Text())
+			}
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "\nadvice: %v\n", err)
+				return 1
+			}
+			return 0
+		})
+	case "seed":
+		seed(*list, *pin)
+	default:
+		usage(prog)
+		os.Exit(2)
+	}
+}
+
+// withList loads a list with every check applied and hands it to fn, so no
+// subcommand can accidentally read a list that failed verification.
+func withList(path string, fn func(*modeladvice.List) int) {
+	l, err := modeladvice.Load(path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "advice: %v\n", err)
+		os.Exit(1)
+	}
+	os.Exit(fn(l))
+}
+
+// seed canonicalises the list in place, writes the manifest beside it, and
+// regenerates the pin. It is the maintainer's step, run when the list changes:
+// the digest of the shipped list and the digest compiled into the client are
+// the same number, so they have to be produced together.
+func seed(path, pinPath string) {
+	raw, err := os.ReadFile(path)
+	fatal(err)
+	v, err := modeladvice.DecodeValue(raw)
+	fatal(err)
+	// Decode+Validate before sealing, so a malformed list is never sealed.
+	fatal(decodeAndValidate(raw))
+	canonical, err := modeladvice.Canonicalize(v)
+	fatal(err)
+	fatal(os.WriteFile(path, canonical, 0o644))
+	digest := modeladvice.Digest(canonical)
+	fatal(os.WriteFile(filepath.Join(filepath.Dir(path), modeladvice.ManifestFile),
+		[]byte(fmt.Sprintf("%s  %s\n", digest, filepath.Base(path))), 0o644))
+
+	// The pin is regenerated from the same bytes the client will embed.
+	l, err := modeladvice.Decode(canonical)
+	fatal(err)
+	pinSrc := fmt.Sprintf(`// Code generated by "go run ./modeladvice/cmd/advice seed"; DO NOT EDIT.
+//
+// PinnedDigest is the sha256 of %s as this release ships it. It is the copy of
+// the digest that survives an edit to the files on an installed machine: the
+// list and its manifest can both be rewritten, this constant cannot.
+
+package modeladvice
+
+const (
+	// PinnedListVersion is the advice list this client was built with.
+	PinnedListVersion = %q
+	// PinnedReleased is the date that list was published.
+	PinnedReleased = %q
+	// PinnedDigest is the sha256 the list must hash to.
+	PinnedDigest = "sha256:%s"
+)
+`, modeladvice.ListFile, l.ListVersion, l.Released, digest)
+	fatal(os.WriteFile(pinPath, []byte(pinSrc), 0o644))
+	fmt.Printf("sealed %s\n  digest   %s\n  manifest %s\n  pin      %s (release %s, dated %s)\n",
+		filepath.Base(path), digest, modeladvice.ManifestFile, pinPath, l.ListVersion, l.Released)
+}
+
+func decodeAndValidate(raw []byte) error {
+	if _, err := modeladvice.Decode(raw); err != nil {
+		return err
+	}
+	return nil
+}
+
+func usage(prog string) {
+	fmt.Fprintf(os.Stderr, `usage: %s <command> [flags]
+
+commands:
+  list     what the release's advice list carries (verifies first)
+  digest   the canonical-form sha256 of a list
+  verify   check a list against its manifest and this build's pin
+  compare  select and compare candidates (flags: -kind -memory-mib -require -want -json)
+  seed     canonicalise a list, write its manifest, regenerate the pin
+
+flags common to list/digest/verify/compare: -list <path> (default %s)
+`, prog, modeladvice.ListFile)
+}
+
+func fatal(err error) {
+	if err != nil {
+		if errors.Is(err, modeladvice.ErrNotCanonical) {
+			fmt.Fprintf(os.Stderr, "advice: %v; run `advice seed -list <path>` to rewrite it in canonical form\n", err)
+		} else {
+			fmt.Fprintf(os.Stderr, "advice: %v\n", err)
+		}
+		os.Exit(1)
+	}
+}

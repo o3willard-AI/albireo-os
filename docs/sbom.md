@@ -43,6 +43,28 @@ systemd. Per the WI instruction ("Record any upstream reuse in
 | The simulator's final twin (`services/twin/src/service/sim.rs`) | as shipped (wi-albireo-03) | The gate's sample-screen corpus for the twin-QA and planted checks | The exact text M1's whole pipeline (twin service → stream → Hermes plugin → gateway) proved with — the gate tests against what the OS actually produces | In-repo |
 | The LLM gateway (`services/gateway`) | as shipped (wi-albireo-05) | The gate's ONLY model path (schema-1 line protocol over its unix socket); denials (unknown alias, no key) surface as failed checks with the gateway's message | Architecture limit: the gateway is the only key holder; the gate must not create a second path to a model | In-repo (AGPL-3.0 components as above) |
 
+## Model-advice list (wi-albireo-16)
+
+**No new components.** The list, its manifest, the digest pin and the
+comparison logic are Go standard library only (`crypto/sha256`, `encoding/json`,
+`embed`, `flag`) and add no module to `installer/client/go.mod`; the list itself
+is data this repository owns, not a component. Verified with
+`go list -deps ./modeladvice/`: every package outside this module that it pulls
+in is standard library (`crypto/internal/entropy/v1.0.0` and friends), and
+`installer/client/go.mod` and `go.sum` are untouched by this slice.
+
+The list's *data* has two external provenances, recorded in the list's own
+`provenance` field and in `docs/installer-model-advice.md`:
+
+| Source | Version / when | Used for | Why this source |
+| --- | --- | --- | --- |
+| `services/watcher/model-comparison-results/*.json` | wi-albireo-09 runs of 2026-12-28 | The three local candidates' speed scores and memory floors | Albireo's own committed measurements — the only measured model data this repository has. Reusing it keeps the advice list's numbers traceable to a result file rather than to prose. |
+| OpenRouter public model list (`https://openrouter.ai/api/v1/models`) | fetched 2026-12-29 | The two cloud candidates' prices, quoted verbatim with the URL and date | The gateway already speaks OpenRouter (see `services/gateway`), so its published price is the price an installed Albireo would pay. A quote is labelled `quoted` in the list, never `measured`. |
+
+The models named in the list (Qwen2.5 3B/14B/32B Q4_K_M, Qwen3.8 27B, Qwen3.8
+Flash) are weights and hosted services, not vendored code: no weights are
+committed, and serving them reuses llama.cpp as recorded at milestone 1.
+
 ## Earlier milestones (recorded for completeness)
 
 | Component | Version | Purpose | Why reuse | License |

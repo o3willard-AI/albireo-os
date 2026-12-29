@@ -41,6 +41,16 @@ command -v xorriso >/dev/null || die "xorriso not installed (apt install xorriso
 [ -f "$HERE/autoinstall.yaml" ] || die "autoinstall.yaml missing next to this script"
 [ -f "$HERE/overlay/boot/grub/grub.cfg" ] || die "grub overlay missing"
 
+# ── 1a. The model-advice list (wi-albireo-16): verify, do not repair ──
+# The list and the digest the client compiles in have to be the same number, so
+# a list that drifted from its manifest must stop the build here rather than
+# ride onto an ISO nobody can verify. `sha256sum -c` needs no Albireo tooling,
+# which is the point of shipping the digest in sha256sum form.
+ADVICE_DIR="$HERE/client/modeladvice"
+echo "→ verifying the model-advice list against its manifest"
+(cd "$ADVICE_DIR" && sha256sum -c advice-list.sha256) \
+    || die "model-advice list does not match $ADVICE_DIR/advice-list.sha256; run: go run ./modeladvice/cmd/advice seed -list modeladvice/advice-list.json"
+
 mkdir -p "$WORKDIR"
 
 # ── 1b. The M1 services (wi-albireo-13): build + stage the tarball ──
@@ -78,6 +88,11 @@ cp "$HERE/overlay/boot/grub/grub.cfg" "$OVERLAY/boot/grub/grub.cfg"
 if [ -n "$SERVICES_TAR" ]; then
     cp "$SERVICES_TAR" "$OVERLAY/albireo/albireo-services.tar.gz"
 fi
+# The signed, dated model-advice list (wi-albireo-16): the installer offers
+# advice from this list when the person asks for it, and the manifest rides
+# beside it so anyone holding the ISO can verify it with sha256sum.
+mkdir -p "$OVERLAY/albireo/model-advice"
+cp "$ADVICE_DIR/advice-list.json" "$ADVICE_DIR/advice-list.sha256" "$OVERLAY/albireo/model-advice/"
 # The install script runs from the same /albireo dir on the live media.
 cp "$HERE/install-services.sh" "$OVERLAY/albireo/install-services.sh"
 chmod 0755 "$OVERLAY/albireo/install-services.sh"
@@ -86,6 +101,8 @@ cat > "$OVERLAY/albireo/README.txt" <<EOF
 Albireo OS installer foundation (wi-albireo-12)
 Base: $BASE_NAME (sha256 $BASE_SHA256)
 Autoinstall: /albireo/autoinstall.yaml — Btrfs with system + home subvolumes.
+Model advice: /albireo/model-advice/advice-list.json (verify with the
+advice-list.sha256 beside it) — the comparison the installer shows when asked.
 This volume is a hybrid ISO: boot it as a CD-ROM or dd it to a USB stick.
 EOF
 
@@ -112,6 +129,10 @@ xorriso -osirrox on -indev "$OUT_ISO" -extract /albireo/autoinstall.yaml /tmp/_a
 diff -q /tmp/_ai_check.$$ "$HERE/autoinstall.yaml" >/dev/null \
     || die "autoinstall seed not present in the output ISO"
 rm -f /tmp/_ai_check.$$
+xorriso -osirrox on -indev "$OUT_ISO" -extract /albireo/model-advice/advice-list.json /tmp/_adv_check.$$ 2>/dev/null \
+    && cmp -s /tmp/_adv_check.$$ "$ADVICE_DIR/advice-list.json" \
+    || die "model-advice list not present in the output ISO (or altered there)"
+rm -f /tmp/_adv_check.$$
 
 echo "✓ $OUT_ISO"
 ls -la "$OUT_ISO"

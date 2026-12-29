@@ -13,7 +13,19 @@ and its license.
 | probert | bundled inside the subiquity snap | Hardware probing (disks, network) feeding subiquity's storage/network views | Comes with subiquity; replacing it means replacing subiquity | AGPL-3.0 |
 | xorriso | 1.5.6 (Ubuntu 24.04 archive: `xorriso` package) | ISO9660 manipulation: repacks the base ISO with our overlay, replaying El Torito boot records | The mastering step every Ubuntu ISO pipeline ends with; a single well-maintained userspace tool, no fork | GPL-3.0 |
 | isolinux/syslinux-common | 4.06+ (Ubuntu archive: `isolinux`) | `isohdpfx.bin` — the isohybrid MBR preset xorriso uses when a base image needs one | Only relevant for from-scratch builds (our 26.04.1 base already carries a GRUB2 hybrid MBR, so the current build path does not inject it) | GPL-2.0-or-later |
-| live-build | 3.0~a57-1 (Ubuntu archive) | Debian/Ubuntu live-image build framework (debootstrap + chroot + binary stages) | **Chosen, not yet used**: the tool for Wave-0 T1 when Albireo services are seeded into a fresh image (see `docs/installer-findings.md` §2 for the decision record) | GPL-3.0 |
+| live-build | 3.0~a57-1 (Ubuntu archive) | Debian/Ubuntu live-image build framework (debootstrap + chroot + binary stages) | **NOT adopted (wi-albireo-13):** services are seeded as a staged tarball (`installer/build-services.sh` + `installer/install-services.sh`) extracted by subiquity late-commands, not via a live-build chroot. The tarball approach keeps the interpreter-free install path (no chroot needed at install time) and matches how wi-12 already injects rootfs content via late-commands. | GPL-3.0 |
+| gzip | (Ubuntu archive: `gzip`) | Compression of the services tarball (`albireo-services.tar.gz`) carried on the ISO | gzip is in the Ubuntu live-server base while the zstd CLI is not; the tarball is small enough that the compression difference is irrelevant (wi-albireo-13-fix) | Zlib/gzip (GPL) |
+
+## M1 services (wi-albireo-13) — seeded into the ISO and installed system
+
+No new dependencies: the packaging reuses only M1-built components and
+systemd. Per the WI instruction ("Record any upstream reuse in
+`docs/sbom.md` (version, purpose, why-reuse, license)"):
+
+| Component | Version | Purpose | Why reuse | License |
+| --- | --- | --- | --- | --- |
+| zbus | 5.19.1 (crates.io) — already an M1 dependency (see "Earlier milestones") | The twin's live AT-SPI source (`cargo build --release --features live`) | `twin-service --live` must attach to the real session accessibility bus; zbus is the existing hand-rolled D-Bus path in the twin crate — this change adds no new crate | MIT OR Apache-2.0 |
+| systemd | (from the Ubuntu 26.04 base) | Service hosting: `/usr/lib/albireo/*.service` units deployed by `installer/install-services.sh`, enabled at install | The installed system's service manager; nothing else can own service lifecycle on Ubuntu | LGPL-2.1+ |
 | Ubuntu 26.04.1 live-server ISO | `ubuntu-26.04.1-live-server-amd64.iso`, sha256 `cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927` | The base the foundation ISO is assembled from (pins the kernel, casper, subiquity/curtin/probert versions) | The Milestone-5 decision fixes Ubuntu 26.04 LTS as the parent OS; the official image is the supportable base | Individual components under their own licenses (Ubuntu licence manifest) |
 
 ## Earlier milestones (recorded for completeness)

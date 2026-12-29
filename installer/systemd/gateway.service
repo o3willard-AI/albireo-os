@@ -1,0 +1,29 @@
+[Unit]
+Description=Albireo LLM gateway (privacy-pinned model router)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# The gateway is the ONLY component that holds LLM keys: the key is
+# copied into its Config and nothing else (no log, no error, no request
+# struct) ever holds it. It refuses to start unless provider.only,
+# data_collection=deny and zdr are all set (the embedded models.json is
+# the default registry; ALBIREO_MODEL_REGISTRY overrides it).
+User=root
+ExecStart=/usr/lib/albireo/gateway
+Restart=on-failure
+RestartSec=3
+# Optional env: /etc/albireo/gateway.env (0640, root) carries
+# ALBIREO_OPENROUTER_API_KEY (+ ALBIREO_TOKEN_LIMIT,
+# ALBIREO_GATEWAY_ALLOWED_UIDS). Empty/absent = no key: cloud requests
+# are refused with a clear message, local models still work.
+EnvironmentFile=-/etc/albireo/gateway.env
+RuntimeDirectory=albireo
+StateDirectory=albireo
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

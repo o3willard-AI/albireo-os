@@ -1,0 +1,26 @@
+[Unit]
+Description=Albireo watcher (fixed rules + wake requests to Hermes)
+After=graphical-session.target
+
+[Service]
+# The watcher keeps the AI present between requests: it consumes twin/
+# system events on /run/albireo/watcher-ingest.sock and wakes Hermes
+# (schema-1 JSON: event id, reason, type, time, related window) on
+# /run/albireo/hermes-adapter.sock. Six wake-ups an hour (reminders and
+# security events exempt); no tools; never reads hidden windows; saves
+# only the events that wake Hermes.
+User=albireo
+ExecStart=/usr/lib/albireo/watcher
+Restart=on-failure
+RestartSec=3
+RuntimeDirectory=albireo
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+# Note: no network. Nothing leaves the computer unless Hermes wakes —
+# the watcher's only socket is the local Hermes adapter, and a wake
+# packet is pure data (there is no command in the wire format).
+
+[Install]
+WantedBy=graphical-session.target

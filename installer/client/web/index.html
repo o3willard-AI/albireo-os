@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Albireo OS setup</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>Albireo OS setup</h1>
+  <p id="health" class="health">checking the installer&hellip;</p>
+</header>
+<main>
+  <section id="install-panel">
+    <h2>Install</h2>
+    <ol id="install-steps" class="steps"></ol>
+    <div id="install-form" class="form"></div>
+  </section>
+  <section id="firstboot-panel">
+    <h2>First boot</h2>
+    <ol id="firstboot-steps" class="steps"></ol>
+    <div id="firstboot-form" class="form"></div>
+  </section>
+  <section>
+    <h2>What this client did</h2>
+    <ul id="log" class="log"></ul>
+  </section>
+</main>
+<script>window.ALBIREO_TOKEN = "__ALBIREO_TOKEN__";</script>
+<script src="/app.js"></script>
+</body>
+</html>

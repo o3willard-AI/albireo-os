@@ -26,21 +26,28 @@
 # When the installer snap is refreshed to a version carrying curtin's
 # subvolume action (≥ the Oct 2026 commit), this file can switch back
 # to declarative `type: subvolume` storage actions.
+#
+# Identity (wi-albireo-19): no admin credential is shipped. The
+# `identity` section is listed in `interactive-sections`, so subiquity
+# stops on the identity screen and asks the person for their real name,
+# username, hostname and password, while every other section still
+# autoinstalls untouched. Nothing is provided for the identity section
+# here: a value in an interactive section becomes a pre-filled default,
+# which is the hole this closes. Root stays locked (the Ubuntu default —
+# sudo only, no root password), and no password is set for it. `ssh:
+# allow-pw: true` is deliberate: password SSH is safe once the password
+# is the user's own, which it now is.
 
 autoinstall:
   version: 1
+  interactive-sections:
+    - identity
 
-  # Fully non-interactive; reboot into the installed system at the end.
+  # Reboot into the installed system at the end. Only the identity
+  # screen above stops for input; every other section autoinstalls.
   shutdown: reboot
 
   locale: en_US.UTF-8
-
-  identity:
-    hostname: albireo
-    username: albireo
-    # openssl passwd -6 of "albireo" — the M1 QA credential. TEST ONLY:
-    # change before any real install.
-    password: "$6$rounds=4096$albireosalt$62LG5gaqOyh9D40KpU1D32aodwevZJ4yDrO9N9yxseesXrC00/b3UncvI5lwR0ujyz3wkyVZQbpTd38mmXnNz/"
 
   ssh:
     install-server: true

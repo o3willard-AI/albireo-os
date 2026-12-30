@@ -74,6 +74,18 @@ gzip is in the Ubuntu live-server base, the zstd CLI is not.
 | `watcher` | `/usr/lib/albireo/watcher` | `albireo` | `graphical-session.target` |
 | `albireo-configurator` | `/usr/lib/albireo/albireo-configurator -listen 127.0.0.1:8077` (client defaults) | `root` | `multi-user.target`, `After=gateway.service` |
 
+- **`twin-service` and `watcher` are unused on a server install**
+  (wi-albireo-19): both are gated on `graphical-session.target`, and a
+  server install has no graphical session, so they never start (enabling
+  a unit with `systemctl --root=` only symlinks it). The `albireo` they
+  run as is a **placeholder**: it was the account the autoinstall used to
+  bake in, and that account is gone (`interactive-sections: [identity]` —
+  the person's own user is created during install now, under whatever
+  name they choose). M3 converts both units to **per-user** units owned
+  by the logged-in user: they have to run inside that person's desktop
+  session, so a dedicated system user is not the right owner. The units
+  themselves are unchanged here.
+
 - **configurator:** serves the 7-step flow on loopback (`/api/health`,
   `/api/state`, `/api/firstboot/`). **No graphical-session gate, by
   design**: on a server install there is no provd socket and no

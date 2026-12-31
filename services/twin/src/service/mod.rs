@@ -99,6 +99,11 @@ pub enum SourceEvent {
         conf: f32,
         rect: (i64, i64, i64, i64),
     },
+    /// The element receiving input (rule 3) as the sources see it;
+    /// `None` clears it. emit only names it when the element is in
+    /// the rendered scope, so an application chat never sees another
+    /// app's focus.
+    Focus { element: Option<String> },
 }
 
 /// One subscribed chat.
@@ -145,6 +150,8 @@ pub struct TwinService {
     windows: Vec<WindowRecord>,
     rev: u64,
     next_window: u64,
+    /// The element receiving input (rule 3), set by sources.
+    focus: Option<String>,
 }
 
 impl TwinService {
@@ -206,6 +213,9 @@ impl TwinService {
                         record.content = Content::A11y(nodes.clone());
                     }
                 }
+            }
+            SourceEvent::Focus { element } => {
+                self.focus = element.clone();
             }
             SourceEvent::OcrText {
                 window,
@@ -373,27 +383,38 @@ impl TwinService {
     /// `@twin` snapshot (first time, after a resync, or when the
     /// change cannot be expressed as a delta — a new root window) or
     /// an `@delta` against what it holds.
+    /// The header's `focus` (rule 3): the focused element, but only
+    /// when it is actually in the rendered tree — an application chat
+    /// must never see another app's focus.
+    fn header_focus(&self, tree: &[Node]) -> Option<String> {
+        self.focus
+            .as_ref()
+            .filter(|id| contains_id(tree, id))
+            .cloned()
+    }
+
     pub fn emit(&self, sub: &mut Subscriber) -> Option<Message> {
         let tree = self.render(&sub.scope);
-        let snapshot = |sub: &mut Subscriber, tree: Vec<Node>| {
+        let focus = self.header_focus(&tree);
+        let snapshot = |sub: &mut Subscriber, tree: Vec<Node>, focus: Option<String>| {
             sub.last_tree = tree;
             sub.last_rev = self.rev;
             sub.resync = false;
             Some(Message::Snapshot {
                 rev: self.rev,
                 scope: sub.scope.clone(),
-                focus: None,
+                focus,
                 nodes: sub.last_tree.clone(),
             })
         };
         if sub.resync || sub.last_rev == 0 {
-            return snapshot(sub, tree);
+            return snapshot(sub, tree, focus);
         }
         let d = diff::diff(&sub.last_tree, &tree);
         if d.root_adds {
             // A new top-level window cannot be a delta `+` (it needs a
             // parent) — rule 1's escape hatch: send a fresh snapshot.
-            return snapshot(sub, tree);
+            return snapshot(sub, tree, focus);
         }
         if d.changes.is_empty() {
             return None;
@@ -405,7 +426,7 @@ impl TwinService {
             base,
             rev: self.rev,
             scope: sub.scope.clone(),
-            focus: None,
+            focus,
             changes: d.changes,
         })
     }
@@ -461,6 +482,113 @@ fn contains_id(nodes: &[Node], id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn focus_event_names_the_element_in_the_header() {
+        let mut svc = TwinService::new();
+        let frame = WindowFrame {
+            id: "w1".into(),
+            title: Some("A".into()),
+            app: None,
+            rect: None,
+            stacking: 0,
+            focused: true,
+            hidden: false,
+            minimized: false,
+            covered: false,
+        };
+        svc.apply_events(&[
+            SourceEvent::Window(frame),
+            SourceEvent::A11yContent {
+                window: "w1".into(),
+                nodes: vec![Node {
+                    role: Role::Field,
+                    id: "e9".into(),
+                    title: None,
+                    attrs: vec![Attr::Bare("focused".into())],
+                    children: vec![],
+                }],
+            },
+            SourceEvent::Focus {
+                element: Some("e9".into()),
+            },
+        ]);
+        let mut sub = Subscriber::new(Scope::Os);
+        let Message::Snapshot { focus, .. } = svc.emit(&mut sub).unwrap() else {
+            panic!("expected a snapshot");
+        };
+        assert_eq!(
+            focus.as_deref(),
+            Some("e9"),
+            "rule 3: the header names the focused element"
+        );
+    }
+
+    #[test]
+    fn focus_stays_none_when_nothing_is_focused() {
+        let mut svc = TwinService::new();
+        svc.apply_events(&[SourceEvent::Focus { element: None }]);
+        let mut sub = Subscriber::new(Scope::Os);
+        let Message::Snapshot { focus, .. } = svc.emit(&mut sub).unwrap() else {
+            panic!("expected a snapshot");
+        };
+        assert_eq!(focus, None);
+    }
+
+    #[test]
+    fn focus_is_never_leaked_across_app_scopes() {
+        // The focused element lives in w2; an app chat scoped to w1
+        // must not see another application's focus (rule 3 + the
+        // scoping architecture limit).
+        let mut svc = TwinService::new();
+        for (id, app) in [("w1", "browser"), ("w2", "terminal")] {
+            svc.apply_events(&[
+                SourceEvent::Window(WindowFrame {
+                    id: id.into(),
+                    title: Some(id.into()),
+                    app: Some(app.into()),
+                    rect: None,
+                    stacking: 0,
+                    focused: id == "w2",
+                    hidden: false,
+                    minimized: false,
+                    covered: false,
+                }),
+                SourceEvent::A11yContent {
+                    window: id.into(),
+                    nodes: vec![Node {
+                        role: Role::Field,
+                        id: format!("{id}e9"),
+                        title: None,
+                        attrs: vec![Attr::Bare("focused".into())],
+                        children: vec![],
+                    }],
+                },
+            ]);
+        }
+        svc.apply_events(&[SourceEvent::Focus {
+            element: Some("w2e9".into()),
+        }]);
+
+        let mut w1_sub = Subscriber::new(Scope::App("w1".into()));
+        let Message::Snapshot { focus, .. } = svc.emit(&mut w1_sub).unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            focus, None,
+            "w1's app scope must not name w2's focused element"
+        );
+
+        let mut w2_sub = Subscriber::new(Scope::App("w2".into()));
+        let Message::Snapshot { focus, .. } = svc.emit(&mut w2_sub).unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            focus.as_deref(),
+            Some("w2e9"),
+            "the app that holds focus names it"
+        );
+    }
 
     #[test]
     fn window_ids_are_stable_across_content_changes() {

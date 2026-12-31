@@ -115,13 +115,25 @@ fn windows_carry_rect_stacking_focus_and_scope() {
         "stacking order must be w1, w2, chat:\n{text}"
     );
 
-    // Scope: an application chat sees exactly its own window.
-    let mut app_sub = Subscriber::new(Scope::App("w1".into()));
-    let app_text = snapshot_text(&svc, &mut app_sub);
-    assert!(app_text.contains("win w1"));
+    // Scope: an application chat is keyed by the APP — both zenity
+    // windows are the zenity app's chat, and another app's window
+    // never leaks in.
+    let mut z_sub = Subscriber::new(Scope::App("zenity".into()));
+    let z_text = snapshot_text(&svc, &mut z_sub);
     assert!(
-        !app_text.contains("win w2"),
-        "app scope must not leak other windows:\n{app_text}"
+        z_text.contains("win w1") && z_text.contains("win w2"),
+        "{z_text}"
+    );
+    assert!(
+        !z_text.contains("win chat"),
+        "the app chat must not leak another app's window:\n{z_text}"
+    );
+    let mut chat_sub = Subscriber::new(Scope::App("os.albireo.chat".into()));
+    let chat_text = snapshot_text(&svc, &mut chat_sub);
+    assert!(chat_text.contains("win chat"), "{chat_text}");
+    assert!(
+        !chat_text.contains("win w1"),
+        "the chat app's scope must not leak zenity's windows:\n{chat_text}"
     );
 }
 
@@ -244,11 +256,317 @@ fn a_scene_without_a_match_leaves_content_fresh() {
     let mut svc = TwinService::new();
     svc.apply_scene(&record);
 
-    let mut sub = Subscriber::new(Scope::App("w2".into()));
+    let mut sub = Subscriber::new(Scope::App("zenity".into()));
     let text = snapshot_text(&svc, &mut sub);
     assert!(text.contains("win w2 \"Notes\""), "{text}");
     assert!(
         text.contains("opaque"),
         "undescribed content stays opaque:\n{text}"
+    );
+}
+
+// --------------------------------------------------------------------
+// wi-desktop-04 gates: the per-chat Chat ID binding and the
+// content-binding fix.
+// --------------------------------------------------------------------
+
+const TWO_APPS_SCENE: &str = r#"{
+  "schema": "albireo.desktop.scene/1",
+  "source": "compositor",
+  "output": { "name": "winit", "size": [1024, 768], "scale": 1, "taskbar_h": 48 },
+  "toplevels": [
+    { "id": "w1", "app_id": "zenity", "title": "Dialog", "rect": [10, 10, 200, 100], "stacking": 0, "focused": false, "scope": "app:zenity" },
+    { "id": "w2", "app_id": "org.gnome.TextEditor", "title": "Diary", "rect": [20, 20, 300, 200], "stacking": 1, "focused": true, "scope": "app:org.gnome.TextEditor" }
+  ]
+}"#;
+
+#[test]
+fn an_app_chat_receives_only_its_apps_windows_and_content() {
+    // The architecture limit, proven end to end: a subscriber scoped
+    // to one application chat receives that app's windows and never
+    // another application's contents.
+    let mut svc = TwinService::new();
+    // The a11y source described both apps' content.
+    svc.apply_events(&[
+        SourceEvent::Window(WindowFrame {
+            id: "a100".into(),
+            title: Some("Dialog".into()),
+            app: Some("zenity".into()),
+            rect: None,
+            stacking: 0,
+            focused: false,
+            hidden: false,
+            minimized: false,
+            covered: false,
+        }),
+        SourceEvent::A11yContent {
+            window: "a100".into(),
+            nodes: vec![Node {
+                role: Role::Button,
+                id: "z9".into(),
+                title: Some("Open portal".into()),
+                attrs: vec![],
+                children: vec![],
+            }],
+        },
+        SourceEvent::Window(WindowFrame {
+            id: "a200".into(),
+            title: Some("Diary".into()),
+            app: Some("org.gnome.TextEditor".into()),
+            rect: None,
+            stacking: 1,
+            focused: false,
+            hidden: false,
+            minimized: false,
+            covered: false,
+        }),
+        SourceEvent::A11yContent {
+            window: "a200".into(),
+            nodes: vec![Node {
+                role: Role::Field,
+                id: "t7".into(),
+                title: Some("secret-diary-field".into()),
+                attrs: vec![],
+                children: vec![],
+            }],
+        },
+    ]);
+    let record = SceneRecord::parse(TWO_APPS_SCENE).unwrap();
+    svc.apply_scene(&record);
+
+    // The zenity chat: zenity's window with zenity's content only.
+    let mut z_sub = Subscriber::new(Scope::App("zenity".into()));
+    let z_text = snapshot_text(&svc, &mut z_sub);
+    assert!(z_text.contains("win w1"), "{z_text}");
+    assert!(z_text.contains("button z9 \"Open portal\""), "{z_text}");
+    assert!(
+        !z_text.contains("Diary")
+            && !z_text.contains("secret-diary-field")
+            && !z_text.contains("win w2"),
+        "the zenity chat must never see the editor's window or content:\n{z_text}"
+    );
+
+    // The editor chat: the editor's window and content only.
+    let mut e_sub = Subscriber::new(Scope::App("org.gnome.TextEditor".into()));
+    let e_text = snapshot_text(&svc, &mut e_sub);
+    assert!(
+        e_text.contains("win w2") && e_text.contains("field t7"),
+        "{e_text}"
+    );
+    assert!(
+        !e_text.contains("Open portal") && !e_text.contains("win w1"),
+        "the editor chat must never see zenity's window or content:\n{e_text}"
+    );
+}
+
+const SAME_TITLE_SCENE: &str = r#"{
+  "schema": "albireo.desktop.scene/1",
+  "source": "compositor",
+  "output": { "name": "winit", "size": [1024, 768], "scale": 1, "taskbar_h": 48 },
+  "toplevels": [
+    { "id": "w1", "app_id": "zenity", "title": "Confirm", "rect": [10, 10, 200, 100], "stacking": 0, "focused": false, "scope": "app:zenity" },
+    { "id": "w2", "app_id": "zenity", "title": "Confirm", "rect": [40, 40, 200, 100], "stacking": 1, "focused": true, "scope": "app:zenity" }
+  ]
+}"#;
+
+#[test]
+fn two_same_titled_same_app_windows_each_keep_their_own_content() {
+    // The wi-desktop-03 bug: content joined scene geometry by
+    // TITLE, so two same-titled windows of one app misbound — and
+    // the LIVE run proved order-pairing guesses wrong too (the
+    // registry registers in its own order, not map order). Binding
+    // is now by (app, title), duplicates disambiguated by the
+    // compositor's focus truth paired with the a11y ACTIVE bit —
+    // and when even focus cannot tell them apart, the binding
+    // refuses instead of guessing (see the refusal test below).
+    let mut svc = TwinService::new();
+    let frame = |id: &str, focused: bool| WindowFrame {
+        id: id.into(),
+        title: Some("Confirm".into()),
+        app: Some("zenity".into()),
+        rect: None,
+        stacking: 0,
+        focused,
+        hidden: false,
+        minimized: false,
+        covered: false,
+    };
+    // The a11y source registered the two windows, each with
+    // DIFFERENT content — and only the ACTIVE one carries the
+    // focused bit (the a11y ACTIVE state).
+    svc.apply_events(&[
+        SourceEvent::Window(frame("a1", false)),
+        SourceEvent::A11yContent {
+            window: "a1".into(),
+            nodes: vec![Node {
+                role: Role::Button,
+                id: "ok1".into(),
+                title: Some("Delete file".into()),
+                attrs: vec![],
+                children: vec![],
+            }],
+        },
+        SourceEvent::Window(frame("a2", true)),
+        SourceEvent::A11yContent {
+            window: "a2".into(),
+            nodes: vec![Node {
+                role: Role::Button,
+                id: "ok2".into(),
+                title: Some("Keep file".into()),
+                attrs: vec![],
+                children: vec![],
+            }],
+        },
+    ]);
+
+    let record = SceneRecord::parse(SAME_TITLE_SCENE).unwrap();
+    svc.apply_scene(&record);
+
+    let mut sub = Subscriber::new(Scope::Os);
+    let text = snapshot_text(&svc, &mut sub);
+    // w1 (mapped first) carries the FIRST registered content; w2 the
+    // second — not both showing the first window's content.
+    let w1 = text.find("win w1").unwrap();
+    let ok1 = text
+        .find("button ok1 \"Delete file\"")
+        .expect("ok1 content");
+    let w2 = text.find("win w2").unwrap();
+    let ok2 = text.find("button ok2 \"Keep file\"").expect("ok2 content");
+    assert!(
+        w1 < ok1 && ok1 < w2 && ok2 > w2,
+        "each window nests its own content:\n{text}"
+    );
+    assert!(
+        text.matches("button ok").count() == 2 && ok1 != ok2,
+        "both contents present exactly once:\n{text}"
+    );
+
+    // Stability: raise w1 above w2 — the scene changes, the contents
+    // must NOT follow the stacking swap (they stay with their ids).
+    let raised = SAME_TITLE_SCENE
+        .replace(
+            "\"stacking\": 0, \"focused\": false",
+            "\"stacking\": 5, \"focused\": true",
+        )
+        .replace(
+            "\"stacking\": 1, \"focused\": true",
+            "\"stacking\": 1, \"focused\": false",
+        );
+    let raised = SceneRecord::parse(&raised).unwrap();
+    svc.apply_scene(&raised);
+
+    let mut sub2 = Subscriber::new(Scope::Os);
+    let text2 = snapshot_text(&svc, &mut sub2);
+    let w1b = text2.find("win w1").unwrap();
+    let ok1b = text2.find("button ok1 \"Delete file\"").unwrap();
+    let w2b = text2.find("win w2").unwrap();
+    let ok2b = text2.find("button ok2 \"Keep file\"").unwrap();
+    assert!(
+        (w1b < ok1b && ok1b < w2b) || (w2b < ok2b && ok2b < w1b),
+        "content still nests under its window after the raise:\n{text2}"
+    );
+    // The raise swapped stacking, not content: w1 still nests ok1
+    // ("Delete file") and w2 still nests ok2 ("Keep file") — each
+    // window kept its own content through the geometry change.
+    assert!(
+        text2.contains("button ok1 \"Delete file\"") && text2.contains("button ok2 \"Keep file\""),
+        "both windows keep their own distinct content after the raise:\n{text2}"
+    );
+}
+
+#[test]
+fn an_ambiguous_pair_without_a_focus_signal_is_refused_not_guessed() {
+    // Two same-titled same-app windows where even focus cannot
+    // tell them apart: the binding must refuse (opaque, named
+    // reason) — never a silent misbind.
+    let mut svc = TwinService::new();
+    let frame = |id: &str| WindowFrame {
+        id: id.into(),
+        title: Some("Confirm".into()),
+        app: Some("zenity".into()),
+        rect: None,
+        stacking: 0,
+        focused: false,
+        hidden: false,
+        minimized: false,
+        covered: false,
+    };
+    for (id, label) in [("a1", "First"), ("a2", "Second")] {
+        svc.apply_events(&[
+            SourceEvent::Window(frame(id)),
+            SourceEvent::A11yContent {
+                window: id.into(),
+                nodes: vec![Node {
+                    role: Role::Button,
+                    id: format!("{id}b"),
+                    title: Some(label.into()),
+                    attrs: vec![],
+                    children: vec![],
+                }],
+            },
+        ]);
+    }
+    // Both scene windows unfocused: no signal can pair them.
+    let unfocused = SAME_TITLE_SCENE.replace("\"focused\": true", "\"focused\": false");
+    let record = SceneRecord::parse(&unfocused).unwrap();
+    svc.apply_scene(&record);
+
+    let mut sub = Subscriber::new(Scope::Os);
+    let text = snapshot_text(&svc, &mut sub);
+    assert!(
+        !text.contains("First") && !text.contains("Second"),
+        "no guessed content leaks:\n{text}"
+    );
+    assert_eq!(
+        text.matches("content-binding-ambiguous").count(),
+        2,
+        "both windows honestly refuse:\n{text}"
+    );
+
+    // Recovery: the user focuses one window. The a11y source's next
+    // poll re-describes both windows with the NEW focus (the ACTIVE
+    // bit follows the compositor's focus), and the scene carries the
+    // same truth — the refused windows re-bind correctly.
+    let frame_focused = |id: &str, focused: bool| WindowFrame {
+        id: id.into(),
+        title: Some("Confirm".into()),
+        app: Some("zenity".into()),
+        rect: None,
+        stacking: 0,
+        focused,
+        hidden: false,
+        minimized: false,
+        covered: false,
+    };
+    for (id, label, focused) in [("a1", "First", false), ("a2", "Second", true)] {
+        svc.apply_events(&[
+            SourceEvent::Window(frame_focused(id, focused)),
+            SourceEvent::A11yContent {
+                window: id.into(),
+                nodes: vec![Node {
+                    role: Role::Button,
+                    id: format!("{id}b"),
+                    title: Some(label.into()),
+                    attrs: vec![],
+                    children: vec![],
+                }],
+            },
+        ]);
+    }
+    let focused = SceneRecord::parse(SAME_TITLE_SCENE).unwrap();
+    svc.apply_scene(&focused);
+    let mut sub2 = Subscriber::new(Scope::Os);
+    let text2 = snapshot_text(&svc, &mut sub2);
+    assert!(
+        text2.contains("First") && text2.contains("Second"),
+        "focus disambiguates and both re-bind:\n{text2}"
+    );
+    let w1 = text2.find("win w1").unwrap();
+    let w2 = text2.find("win w2").unwrap();
+    let first = text2.find("button a1b \"First\"").unwrap();
+    let second = text2.find("button a2b \"Second\"").unwrap();
+    assert!(
+        w1 < first && first < w2 && second > w2,
+        "each nests its own:\n{text2}"
     );
 }

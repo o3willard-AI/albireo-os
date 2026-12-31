@@ -276,10 +276,13 @@ impl TwinService {
     pub fn render(&self, scope: &Scope) -> Vec<Node> {
         match scope {
             Scope::Os => self.windows.iter().map(|r| self.render_window(r)).collect(),
+            // The app scope's key is the application id (§2's
+            // `scope=app:<app_id>`): every window of that app, never
+            // another application's contents.
             Scope::App(id) => self
                 .windows
                 .iter()
-                .filter(|r| &r.frame.id == id)
+                .filter(|r| r.frame.app.as_deref() == Some(id.as_str()))
                 .map(|r| self.render_window(r))
                 .collect(),
         }
@@ -359,7 +362,11 @@ impl TwinService {
     pub fn render_fitted(&self, scope: &Scope, params: &fit::FitParams) -> Vec<Node> {
         let records: Vec<&WindowRecord> = match scope {
             Scope::Os => self.windows.iter().collect(),
-            Scope::App(id) => self.windows.iter().filter(|r| &r.frame.id == id).collect(),
+            Scope::App(id) => self
+                .windows
+                .iter()
+                .filter(|r| r.frame.app.as_deref() == Some(id.as_str()))
+                .collect(),
         };
         let focused_win = self
             .windows
@@ -572,17 +579,17 @@ mod tests {
             element: Some("w2e9".into()),
         }]);
 
-        let mut w1_sub = Subscriber::new(Scope::App("w1".into()));
-        let Message::Snapshot { focus, .. } = svc.emit(&mut w1_sub).unwrap() else {
+        let mut browser_sub = Subscriber::new(Scope::App("browser".into()));
+        let Message::Snapshot { focus, .. } = svc.emit(&mut browser_sub).unwrap() else {
             panic!()
         };
         assert_eq!(
             focus, None,
-            "w1's app scope must not name w2's focused element"
+            "the browser app's scope must not name the terminal app's focused element"
         );
 
-        let mut w2_sub = Subscriber::new(Scope::App("w2".into()));
-        let Message::Snapshot { focus, .. } = svc.emit(&mut w2_sub).unwrap() else {
+        let mut term_sub = Subscriber::new(Scope::App("terminal".into()));
+        let Message::Snapshot { focus, .. } = svc.emit(&mut term_sub).unwrap() else {
             panic!()
         };
         assert_eq!(

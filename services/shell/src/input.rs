@@ -1,7 +1,7 @@
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-        KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+        KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
     },
     input::{
         keyboard::FilterResult,
@@ -12,6 +12,7 @@ use smithay::{
 };
 
 use crate::state::AlbireoShell;
+use crate::ui;
 
 impl AlbireoShell {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
@@ -19,6 +20,7 @@ impl AlbireoShell {
             InputEvent::Keyboard { event, .. } => {
                 let serial = SERIAL_COUNTER.next_serial();
                 let time = Event::time_msec(&event);
+                let pressed = event.state() == KeyState::Pressed;
 
                 self.seat.get_keyboard().unwrap().input::<(), _>(
                     self,
@@ -26,7 +28,17 @@ impl AlbireoShell {
                     event.state(),
                     serial,
                     time,
-                    |_, _, _| FilterResult::Forward,
+                    // The chat input owns the keyboard while active:
+                    // presses feed the chat model (intercepted, so
+                    // no client ever sees chat typing); everything
+                    // else passes through.
+                    |state, _mods, key| {
+                        if pressed && state.chats.handle_keysym(key.modified_sym().raw()) {
+                            FilterResult::Intercept(())
+                        } else {
+                            FilterResult::Forward
+                        }
+                    },
                 );
             }
             InputEvent::PointerMotion { .. } => {}
@@ -65,6 +77,30 @@ impl AlbireoShell {
                 let button_state = event.state();
 
                 if ButtonState::Pressed == button_state && !pointer.is_grabbed() {
+                    let pos = pointer.current_location();
+                    let pos = (pos.x, pos.y);
+                    // The chat window first: the input region
+                    // activates chat typing; the frame outside it
+                    // releases it.
+                    let frame = ui::CHAT_FRAME.frame_rect(self.output_size);
+                    if Self::in_rect(pos, frame) {
+                        self.chats.input_active = Self::in_rect(pos, self.chat_input_rect());
+                        eprintln!(
+                            "chat window click at {pos:.0?}: input_active={}",
+                            self.chats.input_active
+                        );
+                        self.publish_scene();
+                        return;
+                    }
+                    // An app frame strip switches the chat window to
+                    // that app's chat.
+                    if let Some(chat_id) = self.app_frame_hit(pos) {
+                        eprintln!("app frame click: switching to {chat_id}");
+                        self.chats.set_active(&chat_id);
+                        self.chats.input_active = false;
+                        self.publish_scene();
+                        return;
+                    }
                     if let Some((window, _loc)) = self
                         .space
                         .element_under(pointer.current_location())

@@ -22,6 +22,7 @@ use smithay::{
     },
 };
 
+use crate::chat::ChatSet;
 use crate::{ui, CalloopData};
 
 use crate::scene::{OutputInfo, PublishPaths, ScenePublisher, ToplevelInfo};
@@ -67,6 +68,8 @@ pub struct AlbireoShell {
     pub output_size: (u32, u32),
     /// The scene publisher (socket + file).
     pub publisher: Option<ScenePublisher>,
+    /// The desktop's chats (OS, topics, one per app).
+    pub chats: ChatSet,
 }
 
 impl AlbireoShell {
@@ -136,11 +139,14 @@ impl AlbireoShell {
             next_window: 0,
             output_size,
             publisher,
+            chats: ChatSet::new(),
         }
     }
 
     /// The compositor's per-toplevel registry operations.
     pub fn register(&mut self, window: &Window, app_id: String, title: String) {
+        // Every application on the desktop has a chat.
+        self.chats.ensure_app_chat(&app_id);
         self.next_window += 1;
         let id = format!("w{}", self.next_window);
         self.toplevels.insert(
@@ -205,12 +211,67 @@ impl AlbireoShell {
         let (app_id, title) = window_metadata(toplevel);
         if let Some(meta) = self.toplevels.get_mut(window) {
             if meta.app_id != app_id || meta.title != title {
+                // GTK sends SetTitle/SetAppId after the first
+                // configure: the app id lands HERE, possibly long
+                // after map — so the app chat is ensured from the
+                // LATE value too, not only at register time.
+                if !app_id.is_empty() {
+                    self.chats.ensure_app_chat(&app_id);
+                }
                 meta.app_id = app_id;
                 meta.title = title;
                 return true;
             }
         }
         false
+    }
+
+    /// The chat input region (screen coords): clicking it activates
+    /// the chat input; clicking the chat frame outside it releases.
+    pub fn chat_input_rect(&self) -> (i32, i32, i32, i32) {
+        ui::CHAT_FRAME.input_rect(self.output_size)
+    }
+
+    /// Whether a point lies in a rect.
+    pub fn in_rect(pos: (f64, f64), rect: (i32, i32, i32, i32)) -> bool {
+        let (x, y, w, h) = rect;
+        pos.0 >= x as f64 && pos.0 < (x + w) as f64 && pos.1 >= y as f64 && pos.1 < (y + h) as f64
+    }
+
+    /// The app-chat whose frame strip a point hits (topmost first):
+    /// clicking a window's app frame shows that app's chat.
+    pub fn app_frame_hit(&self, pos: (f64, f64)) -> Option<String> {
+        const STRIP_W: i32 = 10;
+        for window in self.stacking.iter().rev() {
+            let Some(meta) = self.toplevels.get(window) else {
+                continue;
+            };
+            let Some(app_id) = self.app_id_of(meta) else {
+                continue;
+            };
+            if self.chats.app_chat(&app_id).is_none() {
+                continue;
+            }
+            let Some(loc) = self.space.element_location(window) else {
+                continue;
+            };
+            let size = window.geometry().size;
+            let rect = (loc.x, loc.y, size.w, size.h);
+            let strip = (rect.0 + rect.2 - STRIP_W, rect.1, STRIP_W, rect.3);
+            if Self::in_rect(pos, strip) {
+                return Some(format!("app-{app_id}"));
+            }
+        }
+        None
+    }
+
+    fn app_id_of(&self, meta: &ToplevelMeta) -> Option<String> {
+        let app = meta.app_id.clone();
+        if app.is_empty() {
+            None
+        } else {
+            Some(app)
+        }
     }
 
     /// Builds the scene record from the compositor's own state.

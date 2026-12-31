@@ -1,5 +1,6 @@
 #![allow(irrefutable_let_patterns)]
 
+mod chat;
 mod grabs;
 mod handlers;
 mod input;
@@ -53,6 +54,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     crate::winit::init_winit(&mut event_loop, &mut data)?;
+
+    // The desktop's chats at startup (live evidence for the chat
+    // model; app chats join as windows map).
+    for chat in &data.state.chats.chats {
+        // eprintln: unbuffered, so the live log shows chats the
+        // moment they exist.
+        eprintln!(
+            "chat ready: id={} title={:?} kind={:?} scope={:?}",
+            chat.id,
+            chat.title,
+            chat.kind,
+            chat.twin_scope()
+        );
+    }
 
     let mut args = std::env::args().skip(1);
     let flag = args.next();

@@ -90,15 +90,44 @@ pub fn init_winit(
                     {
                         let (renderer, mut framebuffer) = backend.bind().unwrap();
 
-                        // The shell's own surfaces: taskbar + centered
-                        // chat frame, drawn by the compositor above
-                        // client windows.
+                        // The shell's own surfaces: taskbar, the
+                        // centered chat window (showing the ACTIVE
+                        // chat's messages and input), and one app
+                        // frame per app window — above client windows.
                         let mut elements: Vec<ShellRenderElement<GlesRenderer>> = Vec::new();
                         for element in ui::taskbar_elements(state.output_size, 1.0.into()) {
                             elements.push(element.into());
                         }
-                        for element in ui::CHAT_FRAME.render(state.output_size, 1.0.into()) {
+                        for element in ui::CHAT_FRAME.render(
+                            state.output_size,
+                            1.0.into(),
+                            state.chats.active_chat(),
+                            state.chats.input_active,
+                            state.chats.draft.len(),
+                        ) {
                             elements.push(element.into());
+                        }
+                        for window in &state.stacking {
+                            let Some(meta) = state.toplevels.get(window) else {
+                                continue;
+                            };
+                            let Some(loc) = state.space.element_location(window) else {
+                                continue;
+                            };
+                            let size = window.geometry().size;
+                            let is_active = state
+                                .chats
+                                .app_chat(&meta.app_id)
+                                .map(|c| c.id == state.chats.active)
+                                .unwrap_or(false);
+                            elements.push(
+                                ui::app_frame_element(
+                                    (loc.x, loc.y, size.w, size.h),
+                                    is_active,
+                                    1.0.into(),
+                                )
+                                .into(),
+                            );
                         }
 
                         smithay::desktop::space::render_output::<

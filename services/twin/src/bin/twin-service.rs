@@ -13,6 +13,13 @@
 //! `twin-service --live` (requires `--features live`) — attaches to the
 //! real session's accessibility bus and emits the actual desktop.
 //!
+//! `twin-service --watch --scene-file PATH --scope os|app:<id>
+//! [--for-secs N]` — the wi-desktop-04 proof harness: polls the live
+//! AT-SPI content source AND the compositor's scene record (the
+//! geometry source), merges them per the §3 contract, and prints the
+//! stream one chat receives — `--scope app:<app_id>` is the per-chat
+//! Chat ID binding in action.
+//!
 //! Nothing is written to disk: the twin is held in memory only.
 
 use std::io::Write;
@@ -33,11 +40,15 @@ fn main() {
         stream_mode(&args);
         return;
     }
+    if args.iter().any(|a| a == "--watch") {
+        watch_mode(&args);
+        return;
+    }
     let live = args.iter().any(|a| a == "--live");
 
     let mut service = TwinService::new();
     let mut os_sub = Subscriber::new(Scope::Os);
-    let mut browser_sub = Subscriber::new(Scope::App("w1".into()));
+    let mut browser_sub = Subscriber::new(Scope::App("browser".into()));
 
     let batches: Vec<Vec<twin::SourceEvent>> = if live {
         #[cfg(feature = "live")]
@@ -94,6 +105,82 @@ fn main() {
     };
     let _ = writeln!(out, "{}", serialize(&msg));
     let _ = out.flush();
+}
+
+/// `--watch --scene-file PATH --scope os|app:<id> [--for-secs N]` —
+/// poll the live a11y source and the compositor's scene file, merge
+/// them, and print the stream the given chat receives. The proof
+/// harness for the per-chat Chat ID binding: `--scope app:zenity`
+/// shows exactly the zenity app's windows and content.
+fn watch_mode(args: &[String]) {
+    let value_of = |flag: &str| -> Option<String> {
+        args.iter()
+            .position(|a| a == flag)
+            .and_then(|i| args.get(i + 1).cloned())
+    };
+    let scene_file = value_of("--scene-file");
+    if scene_file.is_none() {
+        eprintln!("twin-service: --watch needs --scene-file PATH");
+        std::process::exit(2);
+    }
+    let scope_str = value_of("--scope").unwrap_or_else(|| "os".into());
+    let scope = match scope_str.strip_prefix("app:") {
+        Some(app) => Scope::App(app.to_string()),
+        None if scope_str == "os" => Scope::Os,
+        None => {
+            eprintln!("twin-service: --scope must be `os` or `app:<app_id>`");
+            std::process::exit(2);
+        }
+    };
+    let secs: u64 = value_of("--for-secs")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(10);
+
+    let mut service = TwinService::new();
+    let mut sub = Subscriber::new(scope.clone());
+
+    #[cfg(feature = "live")]
+    let live_sources = twin::service::live::LiveSources::connect().ok();
+    #[cfg(not(feature = "live"))]
+    let _live_sources: Option<()> = None;
+
+    let stdout = std::io::stdout();
+    let mut out = std::io::BufWriter::new(stdout.lock());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    while std::time::Instant::now() < deadline {
+        // The content source: the session's accessibility bus.
+        #[cfg(feature = "live")]
+        if let Some(sources) = &live_sources {
+            match sources.poll() {
+                Ok(events) => {
+                    service.apply_events(&events);
+                }
+                Err(e) => {
+                    let _ = writeln!(out, "── a11y poll failed: {e} ──");
+                }
+            }
+        }
+        // The geometry source: the compositor's scene record —
+        // applied EVERY poll: the a11y source re-creates its window
+        // records on each poll, and only the merge drops them again.
+        if let Some(path) = &scene_file {
+            if let Ok(text) = std::fs::read_to_string(path) {
+                if !text.is_empty() {
+                    if let Ok(record) = twin::service::scene::SceneRecord::parse(&text) {
+                        service.apply_scene(&record);
+                    }
+                }
+            }
+        }
+        // emit() is change-detected: it returns None when the
+        // subscriber is already current.
+        if let Some(m) = service.emit(&mut sub) {
+            print_message(&mut out, &m, &scope_str);
+        }
+        let _ = out.flush();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+    }
+    eprintln!("twin-service: watch window closed");
 }
 
 /// `--receive PATH [--window w1:browser:Flights]` — serve the §3

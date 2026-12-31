@@ -35,6 +35,24 @@ systemd. Per the WI instruction ("Record any upstream reuse in
 | grpc-go (`google.golang.org/grpc`) | v1.76.0 (module proxy; `google.golang.org/protobuf` v1.36.6 indirect) | The transport for the client's first-boot stage: provd's only interface is gRPC over a Unix socket (`provd/internal/consts`) | The alternative is implementing HTTP/2 framing and HPACK — Huffman tables included — by hand so the client can re-implement what Canonical's own client library already does. The messages are still hand-encoded protobuf from `provd/protos/*.proto` (no code generation, no protobuf runtime). Everything else in the client is the standard library, including the `crypt(3)` SHA-512 that subiquity's `IdentityData` needs and Go does not provide. Written reason recorded in `docs/installer-client.md`. | Apache-2.0 |
 | provd | `canonical/ubuntu-desktop-provision` (protos read at the 26.04 tag) | The first-boot backend the client drives: account, locale, timezone | The Milestone-5 decision: the first-boot backend is provd as-is. **Not on the live server ISO** — the client's first-boot stage has only been exercised against a stand-in so far. | GPL-3.0 (see upstream) |
 
+## Milestone 3 — the desktop shell compositor (wi-desktop-03)
+
+The shell crate (`services/shell`) is a purpose-built Smithay compositor — the
+foundation decision of `docs/planning/desktop-foundation.md`. The scene it publishes
+(albireo.desktop.scene/1) is the twin's geometry source.
+
+| Component | Version | Purpose | Why this dependency | License |
+| --- | --- | --- | --- | --- |
+| smithay | 0.7.1 (crates.io) | The compositor toolkit: wayland frontend, desktop window management, winit nested backend, GLES renderer, layer/shell protocol delegation | The only maintained Rust compositor library; the foundation decision (wi-desktop-02) names Smithay. The alternative was writing a Wayland compositor from scratch. | MIT OR Apache-2.0 |
+| smithay (re-exported stack) | via smithay 0.7.1 | calloop (event loop), wayland-server + wayland-protocols (the Wayland implementation), winit 0.30 + sctk (nested window backend) | These come WITH smithay — the winit backend brings the sctk/wayland-client stack it needs to open the nested window. No direct dependencies on them. | MIT OR Apache-2.0 |
+| serde + serde_json | 1 (crates.io) | The scene record (`albireo.desktop.scene/1`) on the socket and in the file; the same stack the twin's socket feature already uses | The scene is a JSON contract (Appendix B) consumed by the twin's serde-based ingest; hand-rolling a second JSON layer would duplicate the twin's strictness for no gain. | MIT OR Apache-2.0 |
+| bitflags | 2 (crates.io) | The resize-edge bitset for the pointer resize grab | The upstream smallvil pattern (Smithay's own example) defines it this way; resize edges are inherently a bitset. | MIT OR Apache-2.0 |
+| tracing-subscriber | 0.3 (crates.io) | Log initialization in the shell binary | Same as the upstream examples; smithay's internal logs route through tracing. | MIT |
+
+Twin-side addition (no new crate): the scene ingest module (`services/twin/src/service/scene.rs`)
+is gated behind the existing default `socket` feature and uses the serde/serde_json
+already recorded for it — the scene record is JSON by contract.
+
 ## Milestone 5 — LLM verification gate (wi-albireo-15)
 
 | Component | Version | Purpose | Why reuse | License |

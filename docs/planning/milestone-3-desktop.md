@@ -19,9 +19,15 @@ look after itself, ask for the reason.
 
 ## Decisions
 
-1. **Desktop foundation (follow the spec exactly):** prove the twin on GNOME,
-   then compare COSMIC's components with a purpose-built shell, before
-   committing to a shell.
+1. **Desktop foundation — RESOLVED (wi-desktop-02, merged `0b8300f`):** the
+   measured comparison (`docs/planning/desktop-foundation.md`) chose a
+   **purpose-built Rust compositor on Smithay**, with a **GNOME Shell
+   extension** as the fallback if Wave 1 overruns. AT-SPI cannot report window
+   geometry on Wayland (`[0,0,w,h]` everywhere), so the twin's
+   geometry/stacking/focus/`scope=app:<id>` path must come from the compositor —
+   and only a compositor we own publishes it first-class. The twin's a11y
+   *content* path is compositor-independent (measured identical on
+   GNOME/COSMIC/purpose-built), so wi-desktop-01's GNOME results carry over.
 2. **M2 folded into M3:** the action service + permissions + log are built as
    part of this phase, not against the standard GNOME desktop.
 
@@ -38,17 +44,21 @@ look after itself, ask for the reason.
 **Wave 0 — desktop foundation (risk-first):**
 
 - **T1** — prove the twin on GNOME: the AT-SPI/a11y + compositor live path, so
-  the twin reads a real GNOME desktop (windows, apps, text) as Twin DSL. Exit: a
-  correct Twin DSL snapshot of a live GNOME desktop.
+  the twin reads a real GNOME desktop (windows, apps, text) as Twin DSL.
+  **DONE — merged `58b1142` (wi-desktop-01).**
 - **T2** — compare COSMIC's components with a purpose-built shell, and recommend
-  the foundation. Exit: a written comparison + recommendation with measurements
-  (`docs/planning/desktop-foundation.md`).
+  the foundation. **DONE — merged `0b8300f` (wi-desktop-02)** — see
+  `docs/planning/desktop-foundation.md`.
 
-**Wave 1 — the shell (on T2's chosen foundation):**
+**Wave 1 — the shell (on the purpose-built Smithay compositor):**
 
-- **T3** — shell skeleton: taskbar + the centered chat-window frame.
+- **T3** — the compositor foundation + the scene publisher: a real Smithay
+  compositor (seat, outputs, window management) + a layer-shell taskbar + the
+  centered chat frame + the `albireo.desktop.scene/1` scene publisher
+  (rect/stacking/focused/scope), wired into the twin's compositor source. Exit:
+  a running compositor whose scene gives the twin real geometry + scope.
 - **T4** — the chat model: OS/topic/application chats + the per-chat Chat ID
-  binding that scopes the twin.
+  binding + application frames. Exit: multiple chats scoped correctly.
 
 **Wave 2 — the action path (M2):**
 
@@ -69,8 +79,9 @@ look after itself, ask for the reason.
 
 ## Agent mapping (provisional)
 
-Sergey: T1, T2, T4, T5, T6 (tricky/security). Mark: T3, T7, T8 (mid). Mike: T9
-(mechanical). Hephaestus: T10 (demo verification on the VM) + T11 (measurements).
+Sergey: T3 (compositor), T4 (chat model), T5, T6 (tricky/security). Mark: T7, T8
+(mid). Mike: T9 (mechanical). Hephaestus: T10 (demo verification on the VM) + T11
+(measurements).
 
 ## Exit criteria
 

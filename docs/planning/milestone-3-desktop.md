@@ -1,0 +1,78 @@
+# Milestone 3 — New desktop (with M2 "paired action" folded in)
+
+Status: **proposed** — the next phase after the M1 twin proof (done) and the
+pulled-forward installer (M5, done). M2 ("paired action") and M3 ("new desktop")
+are built together, because the action service's target *is* the new shell.
+
+## Goal
+
+The "talk with your computer" desktop: a background, a full-width taskbar, and a
+centered chat window floating above it. Every item is a chat — an OS chat (sees
+every window), topic chats, and per-application chats (each scoped to its app).
+The AI reads the desktop through the twin (structured text, no screenshots) and
+acts through the action service (permission-checked, logged). "Conversational
+files" replace the file-manager model.
+
+**Exit test:** the five-activity demo works without a file manager — find
+without searching, start a whole activity, point with words, let the computer
+look after itself, ask for the reason.
+
+## Decisions
+
+1. **Desktop foundation (follow the spec exactly):** prove the twin on GNOME,
+   then compare COSMIC's components with a purpose-built shell, before
+   committing to a shell.
+2. **M2 folded into M3:** the action service + permissions + log are built as
+   part of this phase, not against the standard GNOME desktop.
+
+## Scope (folded M2 + M3)
+
+- The desktop shell: taskbar, chat windows, application frames, conversational files.
+- The twin's live desktop path (AT-SPI/a11y + compositor, no screenshots).
+- The action service: action catalog, permission checks, executor + confinement, log.
+- The per-chat Hermes adapter (each chat = a Hermes session; the plugin injects the twin).
+- The five-activity demo (the exit test).
+
+## Decomposition
+
+**Wave 0 — desktop foundation (risk-first):**
+
+- **T1** — prove the twin on GNOME: the AT-SPI/a11y + compositor live path, so
+  the twin reads a real GNOME desktop (windows, apps, text) as Twin DSL. Exit: a
+  correct Twin DSL snapshot of a live GNOME desktop.
+- **T2** — compare COSMIC's components with a purpose-built shell, and recommend
+  the foundation. Exit: a written comparison + recommendation with measurements.
+
+**Wave 1 — the shell (on T2's chosen foundation):**
+
+- **T3** — shell skeleton: taskbar + the centered chat-window frame.
+- **T4** — the chat model: OS/topic/application chats + the per-chat Chat ID
+  binding that scopes the twin.
+
+**Wave 2 — the action path (M2):**
+
+- **T5** — the action service: the action catalog + permission checks + the log
+  (security-sensitive; second review + attack tests required).
+- **T6** — the executor + confinement: the confined process running approved work.
+- **T7** — the Hermes adapter: per-chat sessions, twin injection, action requests.
+
+**Wave 3 — complete the desktop:**
+
+- **T8** — application frames: each app gets a chat panel that sees only that app.
+- **T9** — conversational files: every item is a chat, no file manager.
+
+**Wave 4 — demo + measurements:**
+
+- **T10** — the five-activity demo (the exit test).
+- **T11** — measurements against the technical-spec targets + spec corrections.
+
+## Agent mapping (provisional)
+
+Sergey: T1, T2, T4, T5, T6 (tricky/security). Mark: T3, T7, T8 (mid). Mike: T9
+(mechanical). Hephaestus: T10 (demo verification on the VM) + T11 (measurements).
+
+## Exit criteria
+
+- The five-activity demo passes ≥ 9 of 10 runs (typed + recorded speech).
+- Twin coverage, speed, memory, tokens and cost measured against §5 targets.
+- The bypass, payment and planted-attack tests pass (technical-spec §6).

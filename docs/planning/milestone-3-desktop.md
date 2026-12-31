@@ -41,7 +41,8 @@ look after itself, ask for the reason.
   the twin reads a real GNOME desktop (windows, apps, text) as Twin DSL. Exit: a
   correct Twin DSL snapshot of a live GNOME desktop.
 - **T2** — compare COSMIC's components with a purpose-built shell, and recommend
-  the foundation. Exit: a written comparison + recommendation with measurements.
+  the foundation. Exit: a written comparison + recommendation with measurements
+  (`docs/planning/desktop-foundation.md`).
 
 **Wave 1 — the shell (on T2's chosen foundation):**
 

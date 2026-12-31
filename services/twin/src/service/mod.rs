@@ -27,6 +27,8 @@ pub mod fit;
 pub mod live;
 #[cfg(feature = "socket")]
 pub mod receive;
+#[cfg(feature = "socket")]
+pub mod scene;
 pub mod sim;
 pub mod stream;
 

@@ -283,14 +283,6 @@ impl LiveSources {
         self.accessor(node).call("GetRole", &()).unwrap_or(0)
     }
 
-    /// The node's interfaces, only where the mapping needs them
-    /// (EditableText decides whether a `text` is a field).
-    fn interfaces(&self, node: &NodeRef) -> Vec<String> {
-        self.accessor(node)
-            .call::<_, _, Vec<String>>("GetInterfaces", &())
-            .unwrap_or_default()
-    }
-
     fn accessor(&self, node: &NodeRef) -> Proxy<'static> {
         Proxy::new_owned(
             self.a11y.clone(),

@@ -31,7 +31,7 @@ fn collect_ids(nodes: &[Node], out: &mut Vec<String>) {
 fn run() -> (TwinService, Vec<Message>, Vec<Message>) {
     let mut service = TwinService::new();
     let mut os_sub = Subscriber::new(Scope::Os);
-    let mut app_sub = Subscriber::new(Scope::App("w1".into()));
+    let mut app_sub = Subscriber::new(Scope::App("browser".into()));
     let mut os_msgs = Vec::new();
     let mut app_msgs = Vec::new();
     for batch in twin::service::sim::scenario() {
@@ -124,33 +124,43 @@ fn app_scope_never_contains_another_application() {
     let (_svc, _os, app_msgs) = run();
     for m in &app_msgs {
         let text = serialize(m);
-        // The app:w1 chat sees the browser window — and never the
-        // terminal, the settings window, or any of their content.
-        assert!(!text.contains("Terminal"), "no terminal content in app:w1");
-        assert!(!text.contains("Settings"), "no settings content in app:w1");
-        assert!(!text.contains("Notes"), "no other window in app:w1");
-        assert!(!text.contains("cargo"), "no terminal text in app:w1");
-        // Every node in the message belongs to the browser window.
+        // The browser app's chat sees the browser's windows — and
+        // never the terminal, the settings window, or any other
+        // application's content.
+        assert!(
+            !text.contains("Terminal"),
+            "no terminal content in app:browser"
+        );
+        assert!(
+            !text.contains("Settings"),
+            "no settings content in app:browser"
+        );
+        assert!(!text.contains("Notes"), "no other app in app:browser");
+        assert!(!text.contains("cargo"), "no terminal text in app:browser");
+        // Every top-level node in the message belongs to the
+        // browser app (w1, or the rule-6 line of hidden w4).
         match m {
             Message::Snapshot { nodes, .. } => {
-                assert_eq!(nodes.len(), 1, "exactly the one window");
-                assert_eq!(nodes[0].id, "w1");
+                assert!(
+                    nodes.iter().all(|n| n.id == "w1" || n.id == "w4"),
+                    "only browser windows, got {text}"
+                );
             }
             Message::Delta { changes, .. } => {
                 for c in changes {
                     match c {
                         Change::Update { id, .. } | Change::Remove { id } => {
                             assert!(
-                                id.starts_with('w') && id != "w2" || !id.starts_with('w'),
-                                "ids stay inside w1: {id}"
+                                id == "w1" || id == "w4" || !id.starts_with('w'),
+                                "ids stay inside the browser app: {id}"
                             );
                         }
                         Change::Add { parent, nodes, .. } => {
                             let mut ids = Vec::new();
                             collect_ids(nodes, &mut ids);
                             assert!(
-                                parent == "w1" || ids.iter().any(|i| i == parent),
-                                "add stays inside w1"
+                                parent == "w1" || parent == "w4" || ids.iter().any(|i| i == parent),
+                                "add stays inside the browser app"
                             );
                         }
                     }
@@ -163,12 +173,29 @@ fn app_scope_never_contains_another_application() {
 #[test]
 fn scoping_is_enforced_by_the_service_not_the_prompt() {
     let (svc, _, _) = run();
-    // Direct render: an app scope carries only that window.
-    let app_tree = svc.render(&Scope::App("w1".into()));
-    assert_eq!(app_tree.len(), 1);
-    assert_eq!(app_tree[0].id, "w1");
+    // Direct render: an app scope carries every window of that app —
+    // and nothing else. The browser app owns w1 and (hidden) w4.
+    let browser_tree = svc.render(&Scope::App("browser".into()));
+    assert!(!browser_tree.is_empty());
+    assert!(
+        browser_tree.iter().all(|n| n.id == "w1" || n.id == "w4"),
+        "the browser app scope carries only browser windows"
+    );
+    // The terminal app scope carries only the terminal window.
+    let term_tree = svc.render(&Scope::App("terminal".into()));
+    assert_eq!(term_tree.len(), 1);
+    assert_eq!(term_tree[0].id, "w2");
+    // A window with no app binding (Settings) is in no app scope.
+    for n in svc
+        .render(&Scope::App("browser".into()))
+        .iter()
+        .chain(svc.render(&Scope::App("terminal".into())).iter())
+        .chain(svc.render(&Scope::App("editor".into())).iter())
+    {
+        assert_ne!(n.id, "w3", "the app-less settings window is os-scope only");
+    }
     // An unknown app scope carries nothing at all.
-    assert!(svc.render(&Scope::App("w404".into())).is_empty());
+    assert!(svc.render(&Scope::App("no-such-app".into())).is_empty());
     // The os scope carries every open window.
     let os_tree = svc.render(&Scope::Os);
     assert!(os_tree.len() >= 3, "browser, terminal and notes are open");

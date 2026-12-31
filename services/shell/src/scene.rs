@@ -249,7 +249,7 @@ mod tests {
         };
         let publisher = ScenePublisher::new(paths.clone()).unwrap();
         // Connect a subscriber.
-        let mut sub = UnixStream::connect(&paths.socket).unwrap();
+        let sub = UnixStream::connect(&paths.socket).unwrap();
         sub.set_read_timeout(Some(std::time::Duration::from_secs(5)))
             .unwrap();
         // Give the accept thread a moment.

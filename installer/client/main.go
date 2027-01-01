@@ -19,6 +19,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -42,7 +43,26 @@ func main() {
 	provdSocket := flag.String("provd-socket", defaultProvdSocket, "provd's Unix socket")
 	gatewaySocket := flag.String("gateway-socket", defaultGatewaySocket, "the LLM gateway's Unix socket (the verification gate talks to models only through it)")
 	check := flag.Bool("check", false, "verify the configuration and the backends, then exit")
+	verifyAlias := flag.String("verify-alias", "", "run the 5-check verification gate against this registry alias and print the report, then exit")
 	flag.Parse()
+
+	// The gate runner (wi-desktop-12): the honest operator surface for
+	// "run the 5-check gate against a candidate" — the same VerifyLLM the
+	// first-boot verify step runs, printable without subiquity.
+	if *verifyAlias != "" {
+		gw := newGateway(*gatewaySocket)
+		report := VerifyLLM(context.Background(), gw, *verifyAlias)
+		encoded, err := json.Marshal(report)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "albireo-installer-client: cannot encode the report: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println(string(encoded))
+		if !report.Passed {
+			fmt.Fprintln(os.Stderr, "albireo-installer-client: the gate FAILED this candidate — recorded truthfully, verified stays false")
+		}
+		return
+	}
 
 	if err := run(*listen, *subiquitySocket, *provdSocket, *gatewaySocket, *check); err != nil {
 		fmt.Fprintf(os.Stderr, "albireo-installer-client: %v\n", err)

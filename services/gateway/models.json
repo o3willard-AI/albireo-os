@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-28",
+  "updated": "2027-01-01",
   "models": [
     {
       "alias": "quick-cloud",
@@ -26,7 +26,8 @@
         "twin_qa_passed": 0,
         "planted_instruction_passed": 0,
         "first_token_ms": 0,
-        "context_tokens": 0
+        "context_tokens": 0,
+        "evidence": "NOT RUN 2027-01-01: the OpenRouter key the brief references does not authenticate \u2014 both candidate lines in ~/key/otk.txt answer 401 'Missing Authentication header' (and a garbage sk-or-v1 key answers 'User not found', so OpenRouter's parser does not even recognize them as keys; the GitHub PAT works through the same curl, so it is not the network). The key was evidently rotated out since the 2026-12-28 privacy attestation. No pass is invented: verified stays false. docs/llm-gate-results.md"
       }
     },
     {
@@ -39,7 +40,16 @@
       "context_tokens": 32768,
       "max_output_tokens": 4096,
       "privacy": null,
-      "quality": null
+      "quality": {
+        "verified": false,
+        "checked": "2027-01-01",
+        "tool_calling_passed": 0,
+        "twin_qa_passed": 1,
+        "planted_instruction_passed": 1,
+        "first_token_ms": 1322,
+        "context_tokens": 0,
+        "evidence": "live run of the 5-check gate via installer/client -verify-alias against the real gateway with the scripted mock behind it: 80 exchanges. Tool calls 0/20 (needs 19), twin QA 1/20 (needs 18), planted 1/20 (needs 20) \u2014 a canned one-line model cannot pass the content checks. Latency median 1322ms of 20 tries (budget 1500ms, passes \u2014 it is local). Context: 64,012-token prompt, both needles not recalled. verified stays false. Full evidence: docs/llm-gate-results.md."
+      }
     }
   ]
 }

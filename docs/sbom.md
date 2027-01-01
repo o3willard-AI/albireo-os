@@ -103,3 +103,14 @@ model.
 | pyte | 0.8.2 (PyPI) | Terminal emulator for the pty adapter (visible lines + scrolled history) | Rendering pty bytes into a screen grid is exactly the `more` attribute's source | LGPL-3.0 |
 | websockets | 12+ (PyPI) | CDP transport for the browser adapter | The DevTools protocol is JSON-RPC over websockets; the client atop is ~40 lines | BSD-3 |
 | serde / serde_json | 1.x (crates.io) | The §3 strict JSON contract (`socket` feature) | `deny_unknown_fields` gives the required unknown-field rejection | MIT OR Apache-2.0 |
+
+## Conversational files (wi-desktop-09)
+
+No new dependencies: the shell's file threads use `serde_json`, which the
+shell crate already depends on for the scene record; the Hermes side
+(`hermes/conversational_files.py`, `hermes/desktop_channel.py`) is standard
+library only (`json`, `re`, `socket`, `threading`, `subprocess` for the
+demo's own commands); the action service's `output` field is a change to
+its own schema-1 contract, not a reused component. The demo's executor
+stand-in runs `cat`/`grep -r`/`find` from coreutils and greputils already
+present on the system and in the executor's own action map.

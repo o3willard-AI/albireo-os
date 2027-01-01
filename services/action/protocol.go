@@ -46,7 +46,11 @@ type ActionRequest struct {
 // action: "free", "dmz", "website", "remote", "payment" or "yolo". Undo is
 // the undo point the executor minted, if the catalog row has one. Log is the
 // id of the log entry the reason lives in. Twin carries the latest change so
-// the next turn does not work from an old screen.
+// the next turn does not work from an old screen. Output carries what the
+// action produced when it produces text (a file's contents, a search's
+// matches, a command's output) — it travels to the chat that asked, is never
+// written to the action log and is capped by the executor (wi-desktop-09:
+// the "find without searching" answer has nowhere to come from without it).
 type ActionResult struct {
 	Schema     int    `json:"schema"`
 	Request    string `json:"request"`
@@ -57,6 +61,7 @@ type ActionResult struct {
 	Undo       string `json:"undo,omitempty"`
 	Log        string `json:"log,omitempty"`
 	Twin       string `json:"twin,omitempty"`
+	Output     string `json:"output,omitempty"`
 }
 
 // Result statuses.

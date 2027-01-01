@@ -161,9 +161,18 @@ schema-1 socket protocol.
 {"schema":1, "request":"r-118", "status":"done",
  "permission":"website", "undo":"u-90", "log":"l-3021",
  "twin":"@delta 1 base=4183 rev=4184 scope=app:w3\n~ e41 value=\"16 Mar\""}
+
+{"schema":1, "request":"r-119", "status":"done", "permission":"dmz",
+ "log":"l-3022",
+ "output":"/home/alex/Documents/lease.txt:This lease ends on 31 March 2027."}
 ```
 
 - `status` is `done`, `denied`, `stale`, `failed` or `cancelled`.
+- When an action produces text — a search's matches, a file's contents — the
+  result carries it in `output`. It is deliberately not written to the action
+  log: the log records that an action ran, with which permission, and what
+  came of it (wi-desktop-09, `docs/conversational-files.md`). Without it the
+  answer to "when does my lease end?" could not reach the chat.
 - The desktop session supplies `user` and `chat`. The AI cannot choose them.
 - `impetus.kind` is `user`, `maintenance` or `suggestion`. The action service checks that the named user turn or watcher event exists.
 - If the target changed after `rev`, the result is `stale` and carries the latest delta.

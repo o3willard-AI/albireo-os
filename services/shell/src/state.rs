@@ -306,7 +306,10 @@ impl AlbireoShell {
         toplevels.push(ToplevelInfo {
             id: "chat".into(),
             app_id: "os.albireo.chat".into(),
-            title: "Chat".into(),
+            // The window shows one chat: publishing that chat's own title
+            // is how a file thread (wi-desktop-09) is visible to the twin —
+            // the conversation on screen names the user's thing.
+            title: self.chats.active_chat().title.clone(),
             rect: [chat.0, chat.1, chat.2, chat.3],
             stacking: toplevels.len() as u32 + 1,
             focused: false,

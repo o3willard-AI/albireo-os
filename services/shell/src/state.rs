@@ -23,7 +23,9 @@ use smithay::{
 };
 
 use crate::chat::ChatSet;
-use crate::{ui, CalloopData};
+use crate::setups::{Placements, Rect, Setup, Setups, WindowSnapshot};
+use crate::window_actions::{Outcome, Request, Windows};
+use crate::{apps::AppRegistry, ui, CalloopData};
 
 use crate::scene::{OutputInfo, PublishPaths, ScenePublisher, ToplevelInfo};
 
@@ -73,6 +75,13 @@ pub struct AlbireoShell {
     /// The app chat's scoped twin subscription for the selection
     /// (wi-desktop-11); None unless --twin-stream wires it.
     pub selection_tracker: Option<crate::selection::SelectionTracker>,
+    /// The setups the desktop knows (wi-desktop-10), by name.
+    pub setups: Setups,
+    /// The app registry: which command opens which app. Filled from the
+    /// desktop's registry file; the shell never guesses one.
+    pub apps: AppRegistry,
+    /// Saved geometry for clients that have not mapped yet.
+    pub placements: Placements,
 }
 
 impl AlbireoShell {
@@ -144,6 +153,9 @@ impl AlbireoShell {
             publisher,
             chats: ChatSet::new(),
             selection_tracker: None,
+            setups: Setups::new(),
+            apps: AppRegistry::new(),
+            placements: Placements::new(),
         }
     }
 
@@ -153,6 +165,7 @@ impl AlbireoShell {
         self.chats.ensure_app_chat(&app_id);
         self.next_window += 1;
         let id = format!("w{}", self.next_window);
+        let opened_by = app_id.clone();
         self.toplevels.insert(
             window.clone(),
             ToplevelMeta {
@@ -163,6 +176,9 @@ impl AlbireoShell {
             },
         );
         self.restack();
+        // A window opened by a setup lands where the setup put it: the
+        // placement was waiting for exactly this client (wi-desktop-10).
+        self.place_pending(window, &opened_by);
     }
 
     pub fn unregister(&mut self, window: &Window) {
@@ -213,6 +229,7 @@ impl AlbireoShell {
             return false;
         };
         let (app_id, title) = window_metadata(toplevel);
+        let mut changed = false;
         if let Some(meta) = self.toplevels.get_mut(window) {
             if meta.app_id != app_id || meta.title != title {
                 // GTK sends SetTitle/SetAppId after the first
@@ -222,12 +239,18 @@ impl AlbireoShell {
                 if !app_id.is_empty() {
                     self.chats.ensure_app_chat(&app_id);
                 }
-                meta.app_id = app_id;
+                meta.app_id = app_id.clone();
                 meta.title = title;
-                return true;
+                changed = true;
             }
         }
-        false
+        if changed {
+            // The same late app id is what a waiting placement needed:
+            // a client that named itself after mapping still lands at
+            // its saved geometry (wi-desktop-10).
+            self.place_pending(window, &app_id);
+        }
+        changed
     }
 
     /// The chat input region (screen coords): clicking it activates
@@ -324,7 +347,7 @@ impl AlbireoShell {
         // like any other toplevel, drawn by the compositor.
         toplevels.push(ToplevelInfo {
             id: "chat".into(),
-            app_id: "os.albireo.chat".into(),
+            app_id: ui::CHAT_APP_ID.into(),
             // The window shows one chat: publishing that chat's own title
             // is how a file thread (wi-desktop-09) is visible to the twin —
             // the conversation on screen names the user's thing.
@@ -401,6 +424,169 @@ impl AlbireoShell {
                     .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
                     .map(|(s, p)| (s, (p + location).to_f64()))
             })
+    }
+
+    // ---- window actions and setups (wi-desktop-10) ----------------------
+
+    /// The compositor's window with this id (`w1`, `w2`, …), if it is
+    /// still on screen.
+    pub fn window_by_id(&self, window_id: &str) -> Option<Window> {
+        self.toplevels
+            .iter()
+            .find(|(_, meta)| meta.id == window_id)
+            .map(|(window, _)| window.clone())
+    }
+
+    /// Places a window whose geometry was saved before it existed.
+    ///
+    /// The placement is consumed here, once, at the moment the client
+    /// maps (or names itself) — a client that is slow to connect still
+    /// lands where the setup put it, and no later window of the same app
+    /// inherits the placement.
+    pub fn place_pending(&mut self, window: &Window, app_id: &str) -> bool {
+        if app_id.is_empty() {
+            return false;
+        }
+        let Some(pending) = self.placements.take(app_id) else {
+            return false;
+        };
+        self.space.map_element(
+            window.clone(),
+            (pending.rect.x, pending.rect.y),
+            pending.focus,
+        );
+        if let Some(toplevel) = window.toplevel() {
+            if pending.rect.is_usable() {
+                toplevel.with_pending_state(|state| {
+                    state.size = Some((pending.rect.w, pending.rect.h).into());
+                });
+                toplevel.send_pending_configure();
+            }
+        }
+        if pending.focus {
+            AlbireoShell::focus(self, window);
+        }
+        self.restack();
+        self.publish_scene();
+        eprintln!(
+            "placement: {app_id} at {} (saved before it mapped)",
+            pending.rect.label()
+        );
+        true
+    }
+
+    /// Performs an approved window action.
+    ///
+    /// The decision belongs to the action service and arrives with the
+    /// request: everything that is not allowed performs nothing at all.
+    pub fn apply_window_action(&mut self, request: &Request) -> Outcome {
+        let outcome = crate::window_actions::apply(request, self);
+        eprintln!(
+            "window action: {} performed={} reason={:?} ops={:?} failures={:?}",
+            outcome.action, outcome.performed, outcome.reason, outcome.ops, outcome.failures
+        );
+        outcome
+    }
+}
+
+/// The compositor as the window-action code sees it: Smithay's space,
+/// its toplevel registry and its focus, behind the same trait the tests
+/// implement over plain data (see `window_actions.rs`).
+impl Windows for AlbireoShell {
+    fn snapshot(&self) -> Vec<WindowSnapshot> {
+        // The scene record is the compositor's own truth, so a setup and
+        // the twin never disagree about where a window was.
+        self.scene_record()
+            .toplevels
+            .iter()
+            .map(WindowSnapshot::from_toplevel)
+            .collect()
+    }
+
+    fn open(
+        &mut self,
+        app_id: &str,
+        placement: Option<Rect>,
+        focus: bool,
+    ) -> Result<String, String> {
+        let command = crate::window_actions::registry_command(&self.apps, app_id)?;
+        let launch = crate::apps::launch(&command)?;
+        if let Some(rect) = placement {
+            self.placements.queue(app_id, rect, focus);
+        }
+        eprintln!(
+            "open: {app_id} (pid {}){}",
+            launch.pid,
+            match placement {
+                Some(rect) => format!(", waiting for it at {}", rect.label()),
+                None => String::new(),
+            }
+        );
+        match placement {
+            Some(_) => Ok(format!("pending:{app_id}")),
+            None => Ok("no-placement".into()),
+        }
+    }
+
+    fn close(&mut self, window_id: &str) -> Result<(), String> {
+        let window = self
+            .window_by_id(window_id)
+            .ok_or_else(|| format!("there is no window {window_id}"))?;
+        match window.toplevel() {
+            Some(toplevel) => {
+                toplevel.send_close();
+                Ok(())
+            }
+            None => Err(format!("{window_id} is not a toplevel")),
+        }
+    }
+
+    fn move_to(&mut self, window_id: &str, x: i32, y: i32) -> Result<(), String> {
+        let window = self
+            .window_by_id(window_id)
+            .ok_or_else(|| format!("there is no window {window_id}"))?;
+        // Re-mapping is how Smithay moves a window (the same idiom the
+        // move grab uses).
+        self.space.map_element(window, (x, y), false);
+        self.restack();
+        Ok(())
+    }
+
+    fn resize(&mut self, window_id: &str, w: i32, h: i32) -> Result<(), String> {
+        let window = self
+            .window_by_id(window_id)
+            .ok_or_else(|| format!("there is no window {window_id}"))?;
+        let toplevel = window
+            .toplevel()
+            .ok_or_else(|| format!("{window_id} is not a toplevel"))?;
+        // A Wayland client is resized by a configure with the new size,
+        // exactly as the resize grab does it.
+        toplevel.with_pending_state(|state| {
+            state.size = Some((w, h).into());
+        });
+        toplevel.send_pending_configure();
+        Ok(())
+    }
+
+    fn focus(&mut self, window_id: &str) -> Result<(), String> {
+        let window = self
+            .window_by_id(window_id)
+            .ok_or_else(|| format!("there is no window {window_id}"))?;
+        AlbireoShell::focus(self, &window);
+        Ok(())
+    }
+
+    fn save_setup(&mut self, name: &str) -> Result<Setup, String> {
+        let setup = Setup::capture(name, &self.snapshot());
+        self.setups.save(setup)
+    }
+
+    fn load_setup(&self, name: &str) -> Option<Setup> {
+        self.setups.get(name).cloned()
+    }
+
+    fn publish(&mut self) {
+        self.publish_scene();
     }
 }
 

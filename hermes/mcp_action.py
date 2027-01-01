@@ -30,12 +30,88 @@ TURN_CONTEXT = os.environ.get("ALBIREO_TURN_CONTEXT", "")
 MCP_LOG = os.environ.get("ALBIREO_MCP_LOG", "")
 
 TOOL_NAME = "act"
-TOOL_DESCRIPTION = (
-    "Run one approved action on the computer. The action service checks "
-    "permission, logs the reason, and (when approved) the confined "
-    "executor runs it. Choose the action, its arguments and why. The "
-    "desktop supplies who and which chat; you cannot."
+
+# The action catalog's model-facing vocabulary (technical specification §4).
+# Every action the model may ask for is here, with the arguments each one
+# takes; the description below renders exactly this table, so the tool's
+# description can never imply an action that does not exist. Keep the two in
+# sync: the gate test asserts the description names these and no others.
+CATALOG_ACTIONS = {
+    "twin.read": ("window", "Ask for more detail from one window."),
+    "window.open": ("title", "Open a window."),
+    "window.close": ("window", "Close a window."),
+    "window.move": ("window", "rect", "Move a window."),
+    "window.resize": ("window", "rect", "Resize a window."),
+    "window.focus": ("window", "Give a window focus."),
+    "ui.set_value": ("window", "element", "value", "Set a field to a value."),
+    "ui.click": ("window", "element", "Click an element."),
+    "ui.select": ("window", "element", "choice", "Choose in a list."),
+    "file.search": ("path", "pattern", "Search files under a path."),
+    "file.read": ("path", "Read one file."),
+    "file.write": ("path", "content", "Write one file."),
+    "file.move": ("path", "to", "Move or rename a file."),
+    "file.delete": ("path", "Delete a file."),
+    "chat.read": ("chat", "Read one saved chat."),
+    "system.set": ("key", "value", "Set one system setting."),
+    "package.install": ("package", "Install a package."),
+    "package.update": ("package", "Update a package."),
+    "package.remove": ("package", "Remove a package."),
+    "repo.add": ("url", "Add a software source."),
+    "service.create": ("command", "Create a background service."),
+    "schedule.create": ("command", "in", "Schedule a job to run later."),
+    "command.run": ("command", "Run one local command."),
+    "power.sleep": ("", "Put the machine to sleep."),
+    "power.restart": ("", "Restart the machine."),
+    "power.logout": ("", "Log the user out."),
+    "net.open": ("url", "Open a web page."),
+    "net.download": ("url", "path", "Download a file."),
+    "net.send": ("url", "content", "Send a message or form."),
+    "remote.run": ("host", "account", "key", "command", "Run a command on a remote system."),
+    "log.read": ("", "Read your own action log."),
+}
+
+# How the catalog rows behave, so the model knows what approval means.
+CATALOG_RULES = (
+    "Local actions (twin.read, window.*, ui.*, file.*, chat.read, system.set, "
+    "package.*, service.*, schedule.*, command.run, power.*, log.read) run "
+    "free outside the DMZ, always logged.",
+    "Website and remote actions (net.*, repo.add, remote.*) need the "
+    "user's approval once per session.",
+    "pay.* always needs a fresh approval.",
+    "core.* does not exist for you.",
 )
+
+
+def render_catalog() -> str:
+    """The model's picture of the catalog: every action, what it takes,
+    and what approval it needs. This is the ONLY place a catalog action
+    may be named to the model."""
+    lines = [
+        "Run one action on the computer, through the Albireo action",
+        "service: it checks permission, logs the reason, and the confined",
+        "executor runs what is approved. You choose the action, its",
+        "arguments and the reason; the desktop supplies who and which chat.",
+        "",
+        "The action catalog — 'action' must be one of these names, spelled",
+        "exactly, and 'args' must carry the listed arguments:",
+        "",
+    ]
+    for name, spec in CATALOG_ACTIONS.items():
+        args = [arg for arg in spec[:-1] if arg]
+        if args:
+            lines.append(f"- {name} (args: {', '.join(args)})")
+        else:
+            lines.append(f"- {name} (no args)")
+    lines.append("")
+    lines.extend(CATALOG_RULES)
+    lines.append(
+        "There are no other actions: names like 'read', 'list', 'cat' or "
+        "'browse' are not actions — use the catalog names above "
+        "(file.read, file.search, command.run, log.read).")
+    return "\n".join(lines)
+
+
+TOOL_DESCRIPTION = render_catalog()
 
 INPUT_SCHEMA = {
     "type": "object",

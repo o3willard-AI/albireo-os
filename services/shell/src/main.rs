@@ -1,17 +1,24 @@
 #![allow(irrefutable_let_patterns)]
 
+mod apps;
 mod chat;
 mod grabs;
 mod handlers;
 mod input;
+mod intake;
 mod scene;
+mod setups;
 mod state;
 mod ui;
+mod window_actions;
 mod winit;
 
+use std::path::Path;
+
+use apps::AppRegistry;
 use scene::PublishPaths;
 use smithay::reexports::{
-    calloop::EventLoop,
+    calloop::{channel::Event as ChannelEvent, EventLoop},
     wayland_server::{Display, DisplayHandle},
 };
 pub use state::AlbireoShell;
@@ -46,7 +53,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // The output size comes from the winit window; the initial value
     // is corrected on the first resize event.
-    let state = AlbireoShell::new(&mut event_loop, display, (1024, 768), Some(publish));
+    let mut state = AlbireoShell::new(&mut event_loop, display, (1024, 768), Some(publish));
+
+    // The app registry (wi-desktop-10): which command opens which app.
+    // The desktop seeds this file. A shell with no registry can still
+    // arrange the windows that are already open, and says so plainly
+    // when it is asked to open an app it does not know.
+    let registry_path =
+        std::env::var("ALBIREO_APPS_FILE").unwrap_or_else(|_| "/etc/albireo/apps.json".into());
+    match AppRegistry::load(Path::new(&registry_path)) {
+        Ok(registry) => {
+            eprintln!(
+                "app registry: {} app(s) from {registry_path}",
+                registry.len()
+            );
+            state.apps = registry;
+        }
+        Err(err) => eprintln!("app registry: refused ({err})"),
+    }
 
     let mut data = CalloopData {
         state,
@@ -54,6 +78,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     crate::winit::init_winit(&mut event_loop, &mut data)?;
+
+    // Window actions (wi-desktop-10): the desktop pushes an approved
+    // action, the shell performs it here, on the event loop, where its
+    // windows live.
+    let window_socket =
+        std::env::var(intake::SOCKET_ENV).unwrap_or_else(|_| intake::DEFAULT_SOCKET.into());
+    match intake::Intake::start(Path::new(&window_socket)) {
+        Ok(intake) => {
+            event_loop
+                .handle()
+                .insert_source(intake.channel, |event, _, data| {
+                    if let ChannelEvent::Msg(incoming) = event {
+                        let outcome = data.state.apply_window_action(&incoming.request);
+                        // A caller that has gone away is not an error.
+                        let _ = incoming.reply.send(outcome);
+                    }
+                })
+                .expect("window action intake");
+            eprintln!("window actions: listening on {window_socket}");
+        }
+        Err(err) => eprintln!("window actions: not listening ({err})"),
+    }
 
     // The desktop's chats at startup (live evidence for the chat
     // model; app chats join as windows map).

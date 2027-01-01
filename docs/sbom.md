@@ -114,3 +114,14 @@ demo's own commands); the action service's `output` field is a change to
 its own schema-1 contract, not a reused component. The demo's executor
 stand-in runs `cat`/`grep -r`/`find` from coreutils and greputils already
 present on the system and in the executor's own action map.
+
+## Window setups (wi-desktop-10)
+
+No new dependencies. The setup model, the arrangement planner, the action
+vocabulary and the intake are standard library plus what the shell crate already
+uses: `serde`/`serde_json` for the setup and request shapes (the same pair the
+scene record is built with), `std::process` to start a registered app command
+through `/bin/sh -c`, and `calloop`'s channel source — which arrives with
+Smithay's `backend_winit` feature the shell already enables — to hand a request
+from the intake thread to the event loop where the windows live. The app registry
+is the desktop's own data file; the shell reads it and never invents a command.

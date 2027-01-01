@@ -14,6 +14,11 @@ use smithay::utils::{Logical, Point, Scale};
 /// The taskbar height in logical pixels.
 pub const TASKBAR_H: u32 = 48;
 
+/// The app id the shell's own chat frame publishes under. A chat frame
+/// is not an app the user arranged, so a setup never records it
+/// (wi-desktop-10) and `Setup::capture` skips it.
+pub const CHAT_APP_ID: &str = "os.albireo.chat";
+
 pub fn taskbar_h_for(_output_size: (u32, u32)) -> u32 {
     TASKBAR_H
 }

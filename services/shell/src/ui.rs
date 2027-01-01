@@ -85,13 +85,8 @@ impl ChatFrame {
             &SolidColorBuffer::new((w, h), Color32F::new(0.11, 0.14, 0.19, 1.0)),
             (x, y),
         );
-        // The title strip, tinted by chat kind: OS = blue accent,
-        // topic = teal, app = slate.
-        let title_color = match chat.kind {
-            crate::chat::ChatKind::Os => Color32F::new(0.16, 0.45, 0.83, 1.0),
-            crate::chat::ChatKind::Topic => Color32F::new(0.14, 0.55, 0.50, 1.0),
-            crate::chat::ChatKind::App(_) => Color32F::new(0.30, 0.35, 0.45, 1.0),
-        };
+        // The title strip, tinted by what the chat is.
+        let title_color = title_color(chat);
         put(
             &mut elements,
             &SolidColorBuffer::new((w, Self::TITLE_H as i32), title_color),
@@ -142,6 +137,21 @@ impl ChatFrame {
             );
         }
         elements
+    }
+}
+
+/// The chat window's title strip, tinted by what the chat is: OS = blue
+/// accent, topic = teal, application = slate — and a file thread (one of
+/// the user's things, wi-desktop-09) gets its own amber, so the desktop
+/// shows an item's conversation as an item's conversation.
+pub fn title_color(chat: &crate::chat::Chat) -> Color32F {
+    if chat.file_thread().is_some() {
+        return Color32F::new(0.72, 0.55, 0.20, 1.0);
+    }
+    match chat.kind {
+        crate::chat::ChatKind::Os => Color32F::new(0.16, 0.45, 0.83, 1.0),
+        crate::chat::ChatKind::Topic => Color32F::new(0.14, 0.55, 0.50, 1.0),
+        crate::chat::ChatKind::App(_) => Color32F::new(0.30, 0.35, 0.45, 1.0),
     }
 }
 
@@ -208,7 +218,7 @@ pub fn taskbar_elements(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chat::{ChatSet, Message, Speaker};
+    use crate::chat::{ChatSet, FileKind, Message, Speaker};
 
     /// Element count of a chat-window render: frame + title + input
     /// (+ draft indicator) + one bar per shown message.
@@ -275,6 +285,62 @@ mod tests {
         let _ = el;
         let el = app_frame_element((100, 200, 300, 400), false, scale);
         let _ = el;
+    }
+
+    /// wi-desktop-09: a file thread is visible as one — its title strip
+    /// carries its own tint, and its window is drawn like any chat's.
+    #[test]
+    fn a_file_thread_gets_its_own_tint_and_the_same_window() {
+        let home = "/home/alex";
+        let mut chats = ChatSet::new();
+        let before = window_len(&chats);
+        let id = chats.open_file_chat("/home/alex/Documents/lease.pdf", FileKind::Document, home);
+        let chat = chats
+            .file_thread_chat("/home/alex/Documents/lease.pdf")
+            .unwrap();
+        assert_eq!(chat.id, id);
+
+        // The item's conversation is tinted as an item's conversation.
+        let file_tint = title_color(chat);
+        let topic_tint = title_color(
+            chats
+                .chats
+                .iter()
+                .find(|c| c.kind == crate::chat::ChatKind::Topic && c.file_thread().is_none())
+                .unwrap(),
+        );
+        assert_ne!(file_tint, topic_tint, "a file thread reads as itself");
+        let os_tint = title_color(chats.chats.iter().find(|c| c.id == "os").unwrap());
+        assert_ne!(file_tint, os_tint, "and not as the OS chat");
+        assert_ne!(topic_tint, os_tint, "the tints stay distinguishable");
+
+        // Opening a thing makes its thread the shown conversation: frame
+        // + title + input + the one line it opened with.
+        assert_eq!(chats.active, id);
+        assert_eq!(window_len(&chats), 4);
+        assert_eq!(before, 4, "the OS chat still opens with its one line");
+        // A question and its answer land in the thread's own window.
+        {
+            let chat = chats.chats.iter_mut().find(|c| c.id == id).unwrap();
+            chat.messages.push(Message {
+                speaker: Speaker::User,
+                text: "When does my lease end?".into(),
+            });
+            chat.messages.push(Message {
+                speaker: Speaker::System,
+                text: "31 March 2027 — read from lease.pdf.".into(),
+            });
+        }
+        assert_eq!(window_len(&chats), 6);
+        // The tint is per chat, not per window content: the OS chat's own
+        // window is unchanged while the file thread is the active one.
+        let os_len = {
+            chats.set_active("os");
+            window_len(&chats)
+        };
+        assert_eq!(os_len, 4);
+        chats.set_active(&id);
+        assert_eq!(window_len(&chats), 6);
     }
 
     #[test]

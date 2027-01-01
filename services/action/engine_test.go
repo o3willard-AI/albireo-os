@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -683,6 +684,58 @@ func TestAnExecutorFailureFailsTheAction(t *testing.T) {
 	entries := service.log.(*MemoryLog).Entries()
 	if entries[len(entries)-1].Result != StatusFailed {
 		t.Errorf("the outcome entry says %q", entries[len(entries)-1].Result)
+	}
+}
+
+// wi-desktop-09: the "find without searching" answer has to come from
+// somewhere. A file read's contents travel back in the result's output —
+// and only on a run the permission check allowed.
+func TestAFileReadsOutputTravelsBackToTheChatButNotIntoTheLog(t *testing.T) {
+	service := newEngineService()
+	service.executor = newFakeExecutor(ExecutorResult{
+		Schema: 1, Status: "done", Exit: 0,
+		Output: "/home/alex/Documents/lease.pdf: The lease ends on 31 March 2027.\n",
+	})
+
+	// No desktop, so no approval can exist: the DMZ file is refused, the
+	// executor never sees it, and nothing comes back.
+	read := request("file.read", nil, map[string]string{"path": "/home/alex/Documents/lease.pdf"})
+	denied := service.Handle(read)
+	if denied.Status != StatusDenied {
+		t.Fatalf("an unapproved DMZ read: %+v", denied)
+	}
+	if denied.Output != "" {
+		t.Fatalf("an unapproved read carried content back: %q", denied.Output)
+	}
+	select {
+	case forwarded := <-service.executor.(*fakeExecutor).requests:
+		t.Fatalf("an unapproved read reached the executor: %+v", forwarded)
+	default:
+	}
+
+	// Approved by a click: the run happens and its output is the answer.
+	service.desktop = newFakeDesktop()
+	desktop := service.desktop.(*fakeDesktop)
+	results := make(chan ActionResult, 1)
+	go func() { results <- service.Handle(read) }()
+	shown := takeRequest(t, desktop)
+	if shown.Kind != KindDMZ || shown.Path != "/home/alex/Documents/lease.pdf" {
+		t.Fatalf("the permission request must name the file: %+v", shown)
+	}
+	service.Decide(Decision{Schema: 1, Request: shown.Request, User: "alex", Decision: "allow", Via: ViaClick})
+	result := <-results
+	if result.Status != StatusDone || result.Permission != KindDMZ {
+		t.Fatalf("an approved DMZ read: %+v", result)
+	}
+	if result.Output != "/home/alex/Documents/lease.pdf: The lease ends on 31 March 2027.\n" {
+		t.Errorf("the approved read's output did not reach the caller: %q", result.Output)
+	}
+	// The log records that the action ran and why — never the contents
+	// (the product specification publishes the log to the user).
+	for _, entry := range service.log.(*MemoryLog).Entries() {
+		if strings.Contains(entry.Result, "31 March") {
+			t.Errorf("the log carries the file's contents: %+v", entry)
+		}
 	}
 }
 

@@ -170,6 +170,7 @@ func (s *Service) Handle(request ActionRequest) ActionResult {
 	s.mu.Unlock()
 
 	status, code, message := StatusDone, "", ""
+	output := ""
 	if s.executor != nil {
 		forwarded := ExecutorRequest{
 			Schema: SchemaVersion, Request: request.Request,
@@ -187,6 +188,14 @@ func (s *Service) Handle(request ActionRequest) ActionResult {
 		case executorResult.Exit != 0:
 			message = "exit code " + itoa(executorResult.Exit)
 		}
+		// The action's own output travels back to the chat that asked for
+		// it — a search's matches, a file's text. It is not the log's
+		// business (the log records that an action ran and why), and it
+		// never carries anything the caller was not allowed to receive:
+		// this runs only after the permission check above.
+		if status == StatusDone {
+			output = executorResult.Output
+		}
 	}
 
 	s.log.Append(LogEntry{
@@ -200,7 +209,7 @@ func (s *Service) Handle(request ActionRequest) ActionResult {
 		Schema: SchemaVersion, Request: request.Request, Status: status,
 		Code: code, Message: message,
 		Permission: permission, Undo: undo, Log: preEntry.ID,
-		Twin: s.screen.LatestChange(scope),
+		Twin: s.screen.LatestChange(scope), Output: output,
 	}
 }
 

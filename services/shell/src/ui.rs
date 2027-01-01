@@ -69,6 +69,7 @@ impl ChatFrame {
         chat: &crate::chat::Chat,
         input_active: bool,
         draft_len: usize,
+        selection: Option<&str>,
     ) -> Vec<SolidColorRenderElement> {
         let (x, y, w, h) = self.frame_rect(output);
         let mut elements = Vec::new();
@@ -114,6 +115,35 @@ impl ChatFrame {
                 &mut elements,
                 &SolidColorBuffer::new((w - 16, Self::MSG_H as i32), color),
                 (x + 8, by),
+            );
+        }
+
+        // The selection bar (wi-desktop-11, "Point with words"): when the
+        // app chat's own selection is known, it rides right above the
+        // input — the user's "make this friendlier" is unambiguously
+        // about that text, with no further pointing.
+        if let Some(snippet) = selection {
+            let bar_h = 10;
+            let put_selection = |elements: &mut Vec<SolidColorRenderElement>,
+                                 buf: &SolidColorBuffer,
+                                 (bx, by): (i32, i32)| {
+                elements.push(SolidColorRenderElement::from_buffer(
+                    buf,
+                    Point::<i32, Logical>::from((bx, by)).to_physical_precise_round(scale),
+                    scale,
+                    1.0,
+                    Kind::Unspecified,
+                ));
+            };
+            let _ = put_selection;
+            let bar_w = (snippet.chars().count() as i32 * 8 + 24).min(input.2 - 8);
+            put(
+                &mut elements,
+                &SolidColorBuffer::new(
+                    (bar_w.max(48), bar_h),
+                    Color32F::new(0.10, 0.38, 0.30, 1.0),
+                ),
+                (input.0 + 4, input.1 - bar_h - 6),
             );
         }
 
@@ -235,8 +265,31 @@ mod tests {
                 chats.active_chat(),
                 chats.input_active,
                 chats.draft.len(),
+                None,
             )
             .len()
+    }
+
+    #[test]
+    fn the_selection_bar_appears_only_when_a_selection_is_known() {
+        let mut chats = ChatSet::new();
+        chats.set_active("os");
+        let plain = window_len(&chats);
+        let with_selection = CHAT_FRAME
+            .render(
+                (1280, 731),
+                1.0.into(),
+                chats.active_chat(),
+                chats.input_active,
+                chats.draft.len(),
+                Some("Dear sir,"),
+            )
+            .len();
+        assert_eq!(
+            with_selection,
+            plain + 1,
+            "the selection adds exactly its bar"
+        );
     }
 
     #[test]

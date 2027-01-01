@@ -98,12 +98,14 @@ pub fn init_winit(
                         for element in ui::taskbar_elements(state.output_size, 1.0.into()) {
                             elements.push(element.into());
                         }
+                        let selection_snippet = state.selection_snippet();
                         for element in ui::CHAT_FRAME.render(
                             state.output_size,
                             1.0.into(),
                             state.chats.active_chat(),
                             state.chats.input_active,
                             state.chats.draft.len(),
+                            selection_snippet.as_deref(),
                         ) {
                             elements.push(element.into());
                         }

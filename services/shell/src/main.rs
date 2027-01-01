@@ -7,6 +7,7 @@ mod handlers;
 mod input;
 mod intake;
 mod scene;
+mod selection;
 mod setups;
 mod state;
 mod ui;

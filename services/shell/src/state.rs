@@ -72,6 +72,9 @@ pub struct AlbireoShell {
     pub publisher: Option<ScenePublisher>,
     /// The desktop's chats (OS, topics, one per app).
     pub chats: ChatSet,
+    /// The app chat's scoped twin subscription for the selection
+    /// (wi-desktop-11); None unless --twin-stream wires it.
+    pub selection_tracker: Option<crate::selection::SelectionTracker>,
     /// The setups the desktop knows (wi-desktop-10), by name.
     pub setups: Setups,
     /// The app registry: which command opens which app. Filled from the
@@ -149,6 +152,7 @@ impl AlbireoShell {
             output_size,
             publisher,
             chats: ChatSet::new(),
+            selection_tracker: None,
             setups: Setups::new(),
             apps: AppRegistry::new(),
             placements: Placements::new(),
@@ -251,6 +255,21 @@ impl AlbireoShell {
 
     /// The chat input region (screen coords): clicking it activates
     /// the chat input; clicking the chat frame outside it releases.
+    /// The active chat's selection snippet, when a scoped twin
+    /// subscription is tracking it (wi-desktop-11).
+    pub fn selection_snippet(&self) -> Option<String> {
+        let tracker = self.selection_tracker.as_ref()?;
+        let chat = self.chats.active_chat();
+        chat.twin_scope().as_ref()?;
+        let selection = tracker.latest()?;
+        let snippet: String = selection.selected_text.chars().take(48).collect();
+        if snippet.is_empty() {
+            None
+        } else {
+            Some(snippet)
+        }
+    }
+
     pub fn chat_input_rect(&self) -> (i32, i32, i32, i32) {
         ui::CHAT_FRAME.input_rect(self.output_size)
     }

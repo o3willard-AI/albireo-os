@@ -138,7 +138,7 @@ pub fn enforce_budget(windows: &mut [Node], focused_win: Option<&str>, budget: u
         if total <= budget {
             break;
         }
-        if Some(win.id.as_str()) == focused_win {
+        if Some(win.id.as_str()) == focused_win || carries_sel(win) {
             continue;
         }
         let omitted = count_nodes(&win.children);
@@ -189,10 +189,19 @@ pub(crate) fn count_nodes(nodes: &[Node]) -> usize {
 /// Tier 2 pruning: keep only `keep` roles plus structural containers
 /// that still carry kept content, count everything dropped in `trim`.
 /// Selected and focused nodes are never dropped.
+/// A node carrying the sel attribute, itself or in its subtree — selected
+/// text is never cut (spec §2), whatever tier its window is fitted to.
+fn carries_sel(n: &Node) -> bool {
+    n.attrs
+        .iter()
+        .any(|attr| matches!(attr, Attr::Pair { key, .. } if key == "sel"))
+        || n.children.iter().any(carries_sel)
+}
+
 fn prune_roles(nodes: &[Node], keep: &[Role], trim: &mut usize) -> Vec<Node> {
     let mut out = Vec::new();
     for n in nodes {
-        let protected = n.has_flag("selected") || n.has_flag("focused");
+        let protected = n.has_flag("selected") || n.has_flag("focused") || carries_sel(n);
         if keep.contains(&n.role) || protected {
             let children = prune_roles(&n.children, keep, trim);
             out.push(Node {
@@ -414,5 +423,76 @@ mod tests {
             return Some(n);
         }
         n.children.iter().find_map(find_list)
+    }
+
+    #[test]
+    fn a_selection_survives_the_unfocused_window_tier() {
+        // Spec §2: "The focused element, selected text and permission
+        // requests are never cut." A text element carrying sel is kept
+        // even when its window is not focused and the tier would prune
+        // its role.
+        let mut content = Node {
+            role: Role::Text,
+            id: "e1".into(),
+            title: Some("Dear sir,".into()),
+            attrs: vec![crate::model::Attr::Pair {
+                key: "sel".into(),
+                value: crate::model::AttrValue::Bare("0,5".into()),
+            }],
+            children: vec![],
+        };
+        // A role that tier 2 would normally cut, to prove the sel keeps it.
+        let record = crate::service::WindowRecord {
+            frame: crate::service::WindowFrame {
+                id: "w2".into(),
+                title: Some("Editor".into()),
+                app: Some("editor".into()),
+                rect: Some((0, 0, 100, 100)),
+                stacking: 1,
+                focused: false,
+                hidden: false,
+                minimized: false,
+                covered: false,
+            },
+            content: crate::service::Content::Adapter(vec![content.clone()]),
+        };
+        let fitted = fit_window(&record, false, &FitParams::default());
+        let kept: Vec<&Node> = fitted
+            .children
+            .iter()
+            .filter(|child| child.id == "e1")
+            .collect();
+        assert_eq!(
+            kept.len(),
+            1,
+            "the selected element was cut from an unfocused window"
+        );
+        assert!(
+            kept[0].attrs.iter().any(|attr| matches!(
+                attr,
+                crate::model::Attr::Pair { key, .. } if key == "sel"
+            )),
+            "the sel attribute itself was lost"
+        );
+        content.attrs.clear();
+        let record = crate::service::WindowRecord {
+            frame: crate::service::WindowFrame {
+                id: "w2".into(),
+                title: Some("Editor".into()),
+                app: Some("editor".into()),
+                rect: Some((0, 0, 100, 100)),
+                stacking: 1,
+                focused: false,
+                hidden: false,
+                minimized: false,
+                covered: false,
+            },
+            content: crate::service::Content::Adapter(vec![content]),
+        };
+        let fitted = fit_window(&record, false, &FitParams::default());
+        assert!(
+            fitted.children.iter().all(|child| child.id != "e1"),
+            "without a selection the tier prunes as usual"
+        );
     }
 }

@@ -28,6 +28,10 @@ import (
 const (
 	maxRequestBytes = 4 << 20
 	requestDeadline = 5 * time.Minute
+
+	// refusalDrainWait bounds how long a refused caller may take to finish
+	// writing the request it already started before the refusal is sent.
+	refusalDrainWait = 500 * time.Millisecond
 )
 
 // CodePeerRefused is the answer a caller gets when it may not use this socket.
@@ -124,13 +128,26 @@ func (s *Server) handleConnection(ctx context.Context, connection *net.UnixConn)
 	}
 	if !s.allows(uid) {
 		s.logger.Printf("refused a caller running as user %d", uid)
-		s.write(connection, LLMResponse{
+		// Refused callers usually write their request before reading the
+		// answer — the write-then-read discipline of the act MCP adapter.
+		// Read that line first (bounded), so closing the socket can never
+		// race the caller's write into an EPIPE that hides the denial;
+		// then half-close the write side so the caller always drains the
+		// refusal it was sent (wi-desktop-14).
+		s.readPendingRequestLine(connection)
+		if err := s.write(connection, LLMResponse{
 			Schema:   SchemaVersion,
 			Status:   "denied",
 			Code:     CodePeerRefused,
 			Message:  fmt.Sprintf("this socket may only be used by accounts %v, not by user %d", s.config.AllowedUIDs, uid),
 			Counters: s.gateway.counters.Snapshot(),
-		})
+		}); err != nil {
+			s.logger.Printf("a refusal could not be delivered: %v", err)
+		}
+		if err := connection.CloseWrite(); err != nil {
+			// A peer that already went away; the refusal was sent.
+			s.logger.Printf("the refused caller's side could not be half-closed: %v", err)
+		}
 		return
 	}
 
@@ -239,6 +256,20 @@ func peerUID(connection *net.UnixConn) (int, error) {
 
 // readLine reads one request, refusing one that is longer than the gateway is
 // willing to buffer rather than growing without limit.
+// readPendingRequestLine reads and discards one request line from a
+// refused caller, bounded by the refusal drain deadline, so the caller's
+// in-flight write cannot meet a closed socket. A caller that says nothing
+// costs the deadline; a caller that already wrote (the common case) is
+// drained immediately.
+func (s *Server) readPendingRequestLine(connection *net.UnixConn) {
+	if err := connection.SetReadDeadline(time.Now().Add(refusalDrainWait)); err != nil {
+		return
+	}
+	defer func() { _ = connection.SetReadDeadline(time.Time{}) }()
+	reader := bufio.NewReaderSize(connection, 64<<10)
+	_, _ = readLine(reader, maxRequestBytes)
+}
+
 func readLine(reader *bufio.Reader, limit int) ([]byte, error) {
 	var buffer []byte
 	for {

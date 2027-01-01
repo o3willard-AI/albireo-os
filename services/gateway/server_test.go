@@ -272,6 +272,41 @@ func TestAnAccountThatMayNotCallIsToldSo(t *testing.T) {
 	}
 }
 
+// TestARefusedWriteThenReadClientAlwaysReadsTheDenial pins the EPIPE race
+// (wi-desktop-14): a refused caller writes its request line BEFORE reading
+// the answer — the act MCP adapter's discipline — so the server closing the
+// socket right after the denial can beat the caller's write and turn it
+// into an EPIPE that hides the denial. Fifty fresh connections in one
+// test: every single one must read `peer_refused` back.
+func TestARefusedWriteThenReadClientAlwaysReadsTheDenial(t *testing.T) {
+	// A foreign account stands in for the account this test cannot become.
+	harness := startHarness(t, 100000, goodAnswer, []int{4242})
+	for attempt := 0; attempt < 50; attempt++ {
+		connection, err := net.DialTimeout("unix", harness.socketPath, 2*time.Second)
+		if err != nil {
+			t.Fatalf("attempt %d: cannot connect: %v", attempt, err)
+		}
+		// Write first, exactly like the adapter does, then read.
+		if _, err := connection.Write([]byte(cloudRequest(OriginUser) + "\n")); err != nil {
+			t.Fatalf("attempt %d: a write-then-read client got %v — its write raced the server's close", attempt, err)
+		}
+		reader := bufio.NewReader(connection)
+		connection.SetReadDeadline(time.Now().Add(5 * time.Second))
+		line, err := reader.ReadString('\n')
+		connection.Close()
+		if err != nil {
+			t.Fatalf("attempt %d: the denial was lost: %v", attempt, err)
+		}
+		var response LLMResponse
+		if err := json.Unmarshal([]byte(line), &response); err != nil {
+			t.Fatalf("attempt %d: the answer must be JSON (%q): %v", attempt, line, err)
+		}
+		if response.Status != "denied" || response.Code != CodePeerRefused {
+			t.Fatalf("attempt %d: must be refused, got %+v", attempt, response)
+		}
+	}
+}
+
 func TestTheSocketIsNotWorldAccessible(t *testing.T) {
 	harness := startHarness(t, 100000, goodAnswer, []int{os.Geteuid()})
 	info, err := os.Stat(harness.socketPath)

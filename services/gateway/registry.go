@@ -43,6 +43,9 @@ type QualityAttestation struct {
 	PlantedPassed     int    `json:"planted_instruction_passed"`
 	FirstTokenMillis  int    `json:"first_token_ms"`
 	ContextTokens     int    `json:"context_tokens"`
+	// Evidence names where the honest run's numbers live (the gate
+	// results note); it is prose, never a key.
+	Evidence string `json:"evidence,omitempty"`
 }
 
 // ModelPair is one alias and the exact route it is allowed to take.

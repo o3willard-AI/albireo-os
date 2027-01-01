@@ -24,6 +24,12 @@ verdict per gate. Requires: the twin-service and gateway binaries
 $HERMES_V11_DIR (default /tmp/hermes-ref).
 """
 
+# Toolchain note (wi-desktop-14): these drivers shell out to whatever `go`
+# is on PATH to build the services first. The modules require go >= 1.24
+# (their go.mod directive); an older go on PATH fails with "toolchain not
+# available" on an offline box. Ensure a go >= 1.24 is on PATH before
+# running (go1.27.5 is what the verified runs used).
+
 from __future__ import annotations
 
 import json

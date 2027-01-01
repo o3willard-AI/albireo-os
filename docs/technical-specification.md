@@ -158,6 +158,13 @@ schema-1 socket protocol.
  "args":{"value":"16 Mar"},
  "impetus":{"kind":"user","turn":"t-52","why":"User asked for a later date"}}
 
+The model authors the `action`, the `target`, the `args` and the reason
+(`impetus.why`). It cannot author `user`, `chat` or the impetus turn:
+the desktop session supplies `user` and `chat`, the desktop notes the
+turn, and the action service validates all three against the session the
+desktop registered — anything the model invented is refused, so the
+example above shows what is on the wire, not what the model writes.
+
 {"schema":1, "request":"r-118", "status":"done",
  "permission":"website", "undo":"u-90", "log":"l-3021",
  "twin":"@delta 1 base=4183 rev=4184 scope=app:w3\n~ e41 value=\"16 Mar\""}
@@ -173,8 +180,8 @@ schema-1 socket protocol.
   log: the log records that an action ran, with which permission, and what
   came of it (wi-desktop-09, `docs/conversational-files.md`). Without it the
   answer to "when does my lease end?" could not reach the chat.
-- The desktop session supplies `user` and `chat`. The AI cannot choose them.
-- `impetus.kind` is `user`, `maintenance` or `suggestion`. The action service checks that the named user turn or watcher event exists.
+- The desktop session supplies `user` and `chat`; the AI cannot choose them. The action service validates both against the registered live session.
+- `impetus.kind` is `user`, `maintenance` or `suggestion`. The desktop notes the turn or watcher event, and the action service checks that the named one exists — the model cannot invent it.
 - If the target changed after `rev`, the result is `stale` and carries the latest delta.
 - If the log entry cannot be written, the action does not run.
 

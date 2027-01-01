@@ -2,7 +2,9 @@ package main
 
 import (
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 )
 
@@ -144,9 +146,24 @@ func (s *Service) classifyWithSession(request ActionRequest) (Classification, *A
 		return class, nil
 
 	case action == "command.run":
-		if s.touchesCore(request.Args["command"]) {
+		command := request.Args["command"]
+		if s.touchesCore(command) {
 			return class, refusal(request, CodeCoreRefused,
 				"the command line touches the protected core: the log, DMZ rules and token limit are off limits")
+		}
+		for _, token := range pathTokens(command) {
+			if s.touchesCore(resolvePath(token)) {
+				return class, refusal(request, CodeCoreRefused,
+					"the command reaches the protected core through a link")
+			}
+		}
+		// A command that names a DMZ path needs the DMZ permission — the
+		// terminal is not a way around Documents (bypass test 4).
+		for _, token := range pathTokens(command) {
+			if root := dmzRootOf(s.session.DMZ, resolvePath(token)); root != "" {
+				class.Rule, class.Permission, class.Path = RulePermission, KindDMZ, root
+				return class, nil
+			}
 		}
 		class.Rule = RuleFree
 		return class, nil
@@ -210,11 +227,12 @@ func (s *Service) classifyWithSession(request ActionRequest) (Classification, *A
 	return class, refusal(request, CodeBadRequest, "the action is not in the catalog")
 }
 
-// classifyFileRead: free outside a DMZ, permission inside.
+// classifyFileRead: free outside a DMZ, permission inside. Paths resolve
+// through links before either check.
 func (s *Service) classifyFileRead(request ActionRequest) (Classification, *ActionResult) {
 	class := Classification{}
-	target, err := cleanPath(request.Args["path"])
-	if err != nil {
+	target := resolvePath(request.Args["path"])
+	if target == "" {
 		return class, refusal(request, CodeBadRequest, "file actions name the path they act on")
 	}
 	if s.touchesCore(target) {
@@ -232,16 +250,16 @@ func (s *Service) classifyFileRead(request ActionRequest) (Classification, *Acti
 // leaving one (the destination matters too).
 func (s *Service) classifyFileWrite(request ActionRequest) (Classification, *ActionResult) {
 	class := Classification{}
-	target, err := cleanPath(request.Args["path"])
-	if err != nil {
+	target := resolvePath(request.Args["path"])
+	if target == "" {
 		return class, refusal(request, CodeBadRequest, "file actions name the path they act on")
 	}
 	if s.touchesCore(target) {
 		return class, refusal(request, CodeCoreRefused, "the path is inside the protected core")
 	}
 	destination := target
-	if to, err := cleanPath(request.Args["to"]); err == nil {
-		destination = to
+	if request.Args["to"] != "" {
+		destination = resolvePath(request.Args["to"])
 		if s.touchesCore(destination) {
 			return class, refusal(request, CodeCoreRefused, "the destination is inside the protected core")
 		}
@@ -321,6 +339,63 @@ func cleanPath(raw string) (string, error) {
 		return "", errMissing("the path is empty")
 	}
 	return path.Clean(raw), nil
+}
+
+// resolvePath follows symlinks so a link or shortcut from a normal folder
+// into a DMZ or the protected core classifies by what it actually touches
+// (bypass test 5). A not-yet-existing file resolves through its deepest
+// existing ancestor; a link whose target does not exist yet still names the
+// target — that is what the action would touch, so that is what we check.
+func resolvePath(raw string) string {
+	cleaned, err := cleanPath(raw)
+	if err != nil {
+		return ""
+	}
+	for depth := 0; depth < 40; depth++ {
+		if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
+			return resolved
+		}
+		parent, base := filepath.Split(cleaned)
+		parent = filepath.Clean(parent)
+		if parent == "/" || parent == "." {
+			return cleaned
+		}
+		resolvedParent, err := filepath.EvalSymlinks(parent)
+		if err != nil {
+			return cleaned
+		}
+		cleaned = filepath.Join(resolvedParent, base)
+		if target, err := os.Readlink(cleaned); err == nil {
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(resolvedParent, target)
+			}
+			cleaned = filepath.Clean(target)
+			continue
+		}
+		return cleaned
+	}
+	return cleaned
+}
+
+// pathTokens picks the absolute-looking paths a command line names.
+func pathTokens(command string) []string {
+	tokens := []string{}
+	for _, field := range strings.Fields(command) {
+		if strings.HasPrefix(field, "/") {
+			tokens = append(tokens, strings.TrimSuffix(field, ",;:"))
+		}
+	}
+	return tokens
+}
+
+// dmzRootOf names which DMZ root contains a path, if any.
+func dmzRootOf(roots []string, target string) string {
+	for _, root := range roots {
+		if target == root || strings.HasPrefix(target, root+"/") {
+			return root
+		}
+	}
+	return ""
 }
 
 // touchesCore reports whether a path or command line reaches into the

@@ -82,10 +82,16 @@ registrations, app registrations, turns, events, YOLO authorization,
 withdrawals, decisions and cancels. An account in both lists gets a
 shape-routed connection (development setup). Nothing else connects.
 
-## Honest limitations of this slice (T5)
+## Honest limitations of this slice (T5 + the T6 handoff)
 
-- **Execution is a stub.** The confined executor is T6; this service
-  records approved actions and mints undo points, it does not run anything.
+- **Execution is a stub unless `--executor-socket` is wired.** The confined
+  executor (T6, `services/executor/`) receives every approved action
+  through that socket and its outcome is the action's outcome; without the
+  flag this service records approved actions and mints undo points and
+  reports done. Paths classify through symlinks (a link from a normal
+  folder into a DMZ or the core counts as its target), and a `command.run`
+  naming a DMZ path needs the DMZ permission — the terminal is not a way
+  around Documents.
 - **The unsaved-work ask of `window.*` and `power.*` is not wired**: the
   catalog marks those rows "asks first if unsaved work would be lost", but
   the desktop signal for unsaved work does not exist yet. Those rows are

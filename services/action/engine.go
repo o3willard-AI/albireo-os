@@ -40,6 +40,9 @@ type Service struct {
 	// The AI can never act on them (spec §1 "Protected core").
 	core []string
 
+	// executor is the T6 handoff; nil keeps the T5 stub behavior.
+	executor ExecutorClient
+
 	logSeq  int
 	undoSeq int
 
@@ -160,20 +163,42 @@ func (s *Service) Handle(request ActionRequest) ActionResult {
 	}
 
 	// The stub executor records the approved action; the confined executor
-	// (T6) is what will run it.
+	// (T6) receives the same record and runs it. When the executor is
+	// wired, its outcome is the action's outcome.
 	s.mu.Lock()
 	s.executed = append(s.executed, ApprovedAction{Request: request, Permission: permission, Undo: undo})
 	s.mu.Unlock()
+
+	status, code, message := StatusDone, "", ""
+	if s.executor != nil {
+		forwarded := ExecutorRequest{
+			Schema: SchemaVersion, Request: request.Request,
+			Chat: request.Chat, User: request.User,
+			Action: request.Action, Args: request.Args,
+			Impetus: request.Impetus, Permission: permission,
+			Domain: class.Domain, Host: class.Host, Undo: undo,
+		}
+		executorResult, err := s.executor.Execute(forwarded)
+		switch {
+		case err != nil:
+			status, code = StatusFailed, CodeExecutorFailed
+		case executorResult.Status == "failed" || executorResult.Status == "refused":
+			status, code = StatusFailed, CodeExecutorFailed
+		case executorResult.Exit != 0:
+			message = "exit code " + itoa(executorResult.Exit)
+		}
+	}
 
 	s.log.Append(LogEntry{
 		Schema: SchemaVersion, ID: s.nextLogID(), Time: s.clock(),
 		Request: request.Request, User: request.User, Chat: request.Chat,
 		Action: request.Action, Impetus: request.Impetus,
-		Permission: permission, Result: StatusDone, UndoPoint: undo,
+		Permission: permission, Result: status, UndoPoint: undo,
 	})
 
 	return ActionResult{
-		Schema: SchemaVersion, Request: request.Request, Status: StatusDone,
+		Schema: SchemaVersion, Request: request.Request, Status: status,
+		Code: code, Message: message,
 		Permission: permission, Undo: undo, Log: preEntry.ID,
 		Twin: s.screen.LatestChange(scope),
 	}

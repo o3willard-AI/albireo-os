@@ -82,5 +82,6 @@ const (
 	CodeBadApprovalVia = "bad_approval_via"
 	CodeCoreRefused    = "core_refused"
 	CodeLogUnwritable  = "log_unwritable"
+	CodeExecutorFailed = "executor_failed"
 	CodeUnknownApp     = "unknown_app"
 )

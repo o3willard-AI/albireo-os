@@ -27,6 +27,8 @@ func run() error {
 		"the append-only action log — protected core")
 	twinStream := flag.String("twin-stream", "",
 		"the twin service's stream socket, to track the live screen (empty disables screen tracking)")
+	executorSocket := flag.String("executor-socket", "",
+		"the executor's socket: approved actions are forwarded and run confined (empty keeps the stub record)")
 	hermesUIDs := flag.String("hermes-uids", "",
 		"comma-separated accounts allowed to send action requests (Hermes)")
 	desktopUIDs := flag.String("desktop-uids", "",
@@ -49,6 +51,9 @@ func run() error {
 	defer fileLog.Close()
 
 	service := newService(fileLog)
+	if *executorSocket != "" {
+		service.executor = NewSocketExecutorClient(*executorSocket)
+	}
 	if *twinStream != "" {
 		screen, err := StartTwinScreen(*twinStream)
 		if err != nil {

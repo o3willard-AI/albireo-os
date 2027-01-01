@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bufio"
+	"encoding/json"
+	"net"
 	"testing"
 	"time"
 )
@@ -616,5 +619,123 @@ func TestCoreIsRefusedEndToEnd(t *testing.T) {
 	service.SetYolo("alex", true)
 	if result := service.Handle(request("core.edit", nil, nil)); result.Status != StatusDenied {
 		t.Errorf("YOLO opened the core: %+v", result)
+	}
+}
+
+// The executor handoff: an approved, logged action is forwarded to the
+// executor (T6), and the executor's outcome is the action's outcome. No
+// executor wired means the T5 stub behavior: recorded and reported done.
+
+// fakeExecutor captures what the action service forwards.
+type fakeExecutor struct {
+	requests chan ExecutorRequest
+	result   ExecutorResult
+}
+
+func newFakeExecutor(result ExecutorResult) *fakeExecutor {
+	return &fakeExecutor{requests: make(chan ExecutorRequest, 4), result: result}
+}
+
+func (f *fakeExecutor) Execute(request ExecutorRequest) (ExecutorResult, error) {
+	f.requests <- request
+	return f.result, nil
+}
+
+func TestApprovedActionsAreForwardedToTheExecutor(t *testing.T) {
+	service := newEngineService()
+	service.executor = newFakeExecutor(ExecutorResult{Schema: 1, Status: "done", Exit: 0, Output: "4.0K"})
+	fake := service.executor.(*fakeExecutor)
+
+	result := service.Handle(freeRequest())
+	if result.Status != StatusDone {
+		t.Fatalf("the executor's done did not become the action's done: %+v", result)
+	}
+	select {
+	case forwarded := <-fake.requests:
+		if forwarded.Action != "command.run" || forwarded.Args["command"] != "df -h" {
+			t.Errorf("forwarded action wrong: %+v", forwarded)
+		}
+		if forwarded.Permission != "free" || forwarded.Undo != result.Undo {
+			t.Errorf("forwarded permission/undo wrong: %+v vs undo %q", forwarded, result.Undo)
+		}
+		if forwarded.Chat != "c-7" || forwarded.User != "alex" || forwarded.Request != "r-1" {
+			t.Errorf("forwarded identity wrong: %+v", forwarded)
+		}
+		if forwarded.Impetus.Why != freeRequest().Impetus.Why {
+			t.Errorf("the executor must see the reason: %+v", forwarded.Impetus)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("nothing was forwarded to the executor")
+	}
+	// The stub record still exists — the executor consumes the same record.
+	if len(service.executed) != 1 {
+		t.Errorf("executed record: %d", len(service.executed))
+	}
+}
+
+func TestAnExecutorFailureFailsTheAction(t *testing.T) {
+	service := newEngineService()
+	service.executor = newFakeExecutor(ExecutorResult{Schema: 1, Status: "failed", Code: "scope_unavailable"})
+	result := service.Handle(freeRequest())
+	if result.Status != StatusFailed || result.Code != CodeExecutorFailed {
+		t.Fatalf("a failed execution must fail the action: %+v", result)
+	}
+	entries := service.log.(*MemoryLog).Entries()
+	if entries[len(entries)-1].Result != StatusFailed {
+		t.Errorf("the outcome entry says %q", entries[len(entries)-1].Result)
+	}
+}
+
+func TestWithoutAnExecutorTheStubHolds(t *testing.T) {
+	service := newEngineService()
+	if service.executor != nil {
+		t.Fatal("the default service has no executor")
+	}
+	result := service.Handle(freeRequest())
+	if result.Status != StatusDone {
+		t.Fatalf("the T5 stub behavior changed: %+v", result)
+	}
+}
+
+func TestTheSocketClientSpeaksTheExecutorContract(t *testing.T) {
+	// A stand-in executor over a real socket, answering with the wire shape
+	// the executor crate serves — the two crates must agree field for field.
+	listener, err := net.Listen("unix", t.TempDir()+"/executor.sock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			line, err := bufio.NewReader(conn).ReadString('\n')
+			if err != nil {
+				conn.Close()
+				return
+			}
+			var request map[string]any
+			if json.Unmarshal([]byte(line), &request) != nil || request["action"] != "command.run" {
+				conn.Write([]byte(`{"schema":1,"request":"r-1","status":"refused","code":"bad_request"}` + "\n"))
+			} else {
+				conn.Write([]byte(`{"schema":1,"request":"r-1","status":"done","exit":0,"output":"ok"}` + "\n"))
+			}
+			conn.Close()
+		}
+	}()
+
+	client := NewSocketExecutorClient(listener.Addr().String())
+	result, err := client.Execute(ExecutorRequest{
+		Schema: 1, Request: "r-1", Chat: "c-7", User: "alex",
+		Action: "command.run", Args: map[string]string{"command": "df -h"},
+		Impetus: Impetus{Kind: "user", Why: "why"}, Permission: "free",
+	})
+	if err != nil {
+		t.Fatalf("client: %v", err)
+	}
+	if result.Status != "done" || result.Output != "ok" || result.Exit != 0 {
+		t.Fatalf("round trip: %+v", result)
 	}
 }

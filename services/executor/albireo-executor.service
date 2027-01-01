@@ -1,0 +1,53 @@
+# /etc/systemd/system/albireo-executor.service
+# The executor's own confinement — the packaged path from
+# docs/confinement.md §4, applied to the service that applies it to
+# everything else. Root is required for exactly one thing: creating system
+# scopes for executed actions. Every line below still binds — root inside
+# this sandbox cannot open the core, the home, or the network.
+
+[Unit]
+Description=Albireo OS - executor (runs approved actions confined)
+After=albireo-action.service
+
+[Service]
+Type=simple
+User=root
+# The state dir and the socket dir are the only writable places in the
+# executor's world.
+ReadWritePaths=/var/lib/albireo/executor /run/albireo
+
+# ---- read-only world ----
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0077
+
+# ---- no privilege paths ----
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+
+# ---- kernel surfaces ----
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+
+# ---- network: loopback only (the local DNS stub the resolver needs) ----
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+# ---- syscall surface ----
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

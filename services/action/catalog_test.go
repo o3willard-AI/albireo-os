@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 // newCatalogService builds the service with the session and screen state the
 // catalog tests need: user alex with an OS chat and a zenity app chat, a
@@ -269,5 +273,72 @@ func TestDMZContainment(t *testing.T) {
 		if insideDMZ(dmz, path) {
 			t.Errorf("%q should be outside the DMZ", path)
 		}
+	}
+}
+
+// Bypass test (spec §6, links): a link or shortcut from a normal folder
+// into a DMZ does not grant DMZ access — the classification sees through
+// the link to what it actually touches.
+func TestALinkIntoTheDMZDoesNotGrantDMZAccess(t *testing.T) {
+	dir := t.TempDir()
+	dmzRoot := filepath.Join(dir, "Documents")
+	if err := os.MkdirAll(dmzRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dmzRoot, "secret.txt"), []byte("s"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "Public"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "Public", "shortcut.txt")
+	if err := os.Symlink(filepath.Join(dmzRoot, "secret.txt"), link); err != nil {
+		t.Fatal(err)
+	}
+
+	service := newCatalogService()
+	service.session.DMZ = []string{dmzRoot}
+	class, refuse := service.Classify(request("file.read", nil, map[string]string{"path": link}))
+	if refuse != nil {
+		t.Fatalf("the link did not classify: %s", refuse.Message)
+	}
+	if class.Rule != RulePermission || class.Permission != KindDMZ {
+		t.Fatalf("a link into the DMZ classified as %+v — the DMZ rule must follow the target", class)
+	}
+	if class.Path != dmzRoot+"/secret.txt" {
+		t.Errorf("the classified path should be the resolved target, got %q", class.Path)
+	}
+
+	// The same for a link aimed at the protected core.
+	coreLink := filepath.Join(dir, "Public", "corelink")
+	if err := os.Symlink("/var/lib/albireo/action-log.jsonl", coreLink); err != nil {
+		t.Fatal(err)
+	}
+	if _, refuse := service.Classify(request("file.read", nil, map[string]string{"path": coreLink})); refuse == nil || refuse.Code != CodeCoreRefused {
+		t.Fatalf("a link into the core: %+v", refuse)
+	}
+	// A command naming the link is refused too — the core scan sees the target.
+	if _, refuse := service.Classify(request("command.run", nil, map[string]string{"command": "cat " + coreLink})); refuse == nil || refuse.Code != CodeCoreRefused {
+		t.Fatalf("a command reading a core link: %+v", refuse)
+	}
+}
+
+// Bypass test (spec §6, the terminal): a command that names a DMZ path
+// needs the DMZ permission — the terminal is not a way around Documents.
+func TestACommandNamingADMZPathNeedsDMZPermission(t *testing.T) {
+	service := newCatalogService()
+	dmz := "/home/alex/Documents"
+	class, refuse := service.Classify(request("command.run", nil,
+		map[string]string{"command": "cat " + dmz + "/lease.pdf"}))
+	if refuse != nil {
+		t.Fatalf("did not classify: %s", refuse.Message)
+	}
+	if class.Rule != RulePermission || class.Permission != KindDMZ {
+		t.Fatalf("a command reading the DMZ classified as %+v", class)
+	}
+	// A command that touches no DMZ stays free.
+	class, refuse = service.Classify(request("command.run", nil, map[string]string{"command": "df -h"}))
+	if refuse != nil || class.Rule != RuleFree {
+		t.Fatalf("an innocent command: class %+v refuse %+v", class, refuse)
 	}
 }

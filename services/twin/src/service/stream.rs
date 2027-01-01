@@ -419,4 +419,97 @@ mod tests {
         assert_eq!(read, 0, "a garbled handshake gets no stream at all");
         let _ = std::fs::remove_file(&path);
     }
+
+    #[test]
+    fn an_app_chat_receives_only_its_apps_selection() {
+        // "Point with words" (wi-desktop-11): the selection rides the twin
+        // as the sel attribute, scoped per chat. The editor app's focused
+        // window carries the selected paragraph; the browser app has its
+        // own selection in its own window. An app-scoped subscription must
+        // carry the editor's selection and never the browser's — the same
+        // per-chat binding as the rest of the twin.
+        let dir = std::env::temp_dir().join(format!("twin-stream-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("selection{}.sock", std::process::id()));
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn({
+            let path = path.clone();
+            move || {
+                let _ = serve_gated(&path, rx);
+            }
+        });
+        for _ in 0..100 {
+            if let Ok(s) = UnixStream::connect(&path) {
+                drop(s);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+
+        let frame = |id: &str, title: &str, app: &str, stacking: usize, focused: bool| {
+            crate::service::WindowFrame {
+                id: id.into(),
+                title: Some(title.into()),
+                app: Some(app.into()),
+                rect: Some((0, 0, 1400, 900)),
+                stacking,
+                focused,
+                hidden: false,
+                minimized: false,
+                covered: false,
+            }
+        };
+        let text = |id: &str, title: &str, sel: &str| crate::model::Node {
+            role: crate::model::Role::Text,
+            id: id.into(),
+            title: Some(title.into()),
+            attrs: vec![crate::model::Attr::Pair {
+                key: "sel".into(),
+                value: crate::model::AttrValue::Bare(sel.into()),
+            }],
+            children: vec![],
+        };
+        let batch = vec![
+            crate::service::SourceEvent::Window(frame("w1", "Notes", "editor", 0, true)),
+            crate::service::SourceEvent::AdapterContent {
+                window: "w1".into(),
+                nodes: vec![text("e1", "Dear sir, I am writing to inform you.", "0,9")],
+            },
+            crate::service::SourceEvent::Window(frame("w2", "Flights", "browser", 1, false)),
+            crate::service::SourceEvent::AdapterContent {
+                window: "w2".into(),
+                nodes: vec![text("e9", "Depart 12 Mar selected in the browser", "7,13")],
+            },
+        ];
+        tx.send(batch).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+
+        // The editor chat's scoped stream: its own selection, not the
+        // browser's.
+        let mut scoped = UnixStream::connect(&path).unwrap();
+        scoped
+            .write_all(b"{\"schema\":1,\"chat\":\"c-9\",\"scope\":\"app:editor\"}\n")
+            .unwrap();
+        let mut line = String::new();
+        let _ = scoped.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+        BufReader::new(scoped.try_clone().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&line).expect("valid envelope");
+        let twin = value["twin"].as_str().unwrap_or_default();
+        assert!(
+            twin.contains("sel=0,9"),
+            "the editor chat must carry its own selection"
+        );
+        assert!(
+            twin.contains("Dear sir"),
+            "the selected text itself is there"
+        );
+        assert!(
+            !twin.contains("Depart 12 Mar"),
+            "an app chat must never receive another application's selection"
+        );
+        assert!(!twin.contains("sel=7,13"), "the browser's sel leaked");
+        let _ = std::fs::remove_file(&path);
+    }
 }

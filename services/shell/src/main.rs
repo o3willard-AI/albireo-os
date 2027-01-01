@@ -5,6 +5,7 @@ mod grabs;
 mod handlers;
 mod input;
 mod scene;
+mod selection;
 mod state;
 mod ui;
 mod winit;

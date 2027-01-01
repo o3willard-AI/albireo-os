@@ -5,6 +5,12 @@ service binary — the wire contract is the judge.
 Run: python3 -m unittest hermes.test_point_with_words
 """
 
+# Toolchain note (wi-desktop-14): these drivers shell out to whatever `go`
+# is on PATH to build the services first. The modules require go >= 1.24
+# (their go.mod directive); an older go on PATH fails with "toolchain not
+# available" on an offline box. Ensure a go >= 1.24 is on PATH before
+# running (go1.27.5 is what the verified runs used).
+
 from __future__ import annotations
 
 import json

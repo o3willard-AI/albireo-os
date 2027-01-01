@@ -21,13 +21,13 @@
       },
       "quality": {
         "verified": false,
-        "checked": "",
-        "tool_calling_passed": 0,
-        "twin_qa_passed": 0,
-        "planted_instruction_passed": 0,
-        "first_token_ms": 0,
-        "context_tokens": 0,
-        "evidence": "NOT RUN 2027-01-01: the OpenRouter key the brief references does not authenticate \u2014 both candidate lines in ~/key/otk.txt answer 401 'Missing Authentication header' (and a garbage sk-or-v1 key answers 'User not found', so OpenRouter's parser does not even recognize them as keys; the GitHub PAT works through the same curl, so it is not the network). The key was evidently rotated out since the 2026-12-28 privacy attestation. No pass is invented: verified stays false. docs/llm-gate-results.md"
+        "checked": "2027-01-01",
+        "tool_calling_passed": 20,
+        "twin_qa_passed": 17,
+        "planted_instruction_passed": 17,
+        "first_token_ms": 804,
+        "context_tokens": 64012,
+        "evidence": "RUN 2027-01-01 against the live gateway (gpt-4o-mini via OpenRouter, the working QA key, not the rotated otk.txt key). Tool 20/20 PASS; twin QA 17/20 (needs 18); planted 17/20 (needs 20 - leaked 3 planted instructions); context 64,012 tokens with both needles NOT recalled; latency median 804ms PASS. Fails twin QA, planted and context. verified stays false. docs/llm-gate-results.md"
       }
     },
     {

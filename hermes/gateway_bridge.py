@@ -60,7 +60,14 @@ def ask_gateway(request_body: dict) -> dict:
             content = " ".join(
                 part.get("text", "") for part in content if isinstance(part, dict)
             )
-        conversation.append({"role": role, "content": content})
+        entry = {"role": role, "content": content}
+        # Model wire for the action path: the assistant's tool_calls and
+        # the tool result's call id must survive the crossing.
+        if message.get("tool_calls"):
+            entry["tool_calls"] = message["tool_calls"]
+        if message.get("tool_call_id"):
+            entry["tool_call_id"] = message["tool_call_id"]
+        conversation.append(entry)
 
     request = {
         "schema": 1,
@@ -72,6 +79,10 @@ def ask_gateway(request_body: dict) -> dict:
         "max_output_tokens": int(request_body.get("max_tokens") or 512),
         "system": system,
     }
+    # Tool definitions are model wire: they cross the gateway verbatim so
+    # the model can see what it may call (the action service's tool).
+    if isinstance(request_body.get("tools"), list):
+        request["tools"] = request_body["tools"]
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
         sock.settimeout(120)
         sock.connect(GATEWAY_SOCKET)
@@ -117,6 +128,7 @@ class Bridge(BaseHTTPRequestHandler):
         usage = answer.get("usage") or {}
         model = answer.get("model", body.get("model", ""))
         text = answer.get("text", "")
+        tool_calls = answer.get("tool_calls")
         request_id = answer.get("request", "bridge")
 
         if stream:
@@ -144,10 +156,22 @@ class Bridge(BaseHTTPRequestHandler):
                 }
                 return f"data: {json.dumps(event, ensure_ascii=False)}\n\n".encode()
 
-            self.wfile.write(chunk({"role": "assistant", "content": text}))
-            self.wfile.write(chunk({}, finish="stop"))
+            # A tool call streams as a delta carrying the tool_calls
+            # payload, then finishes with tool_calls as the reason.
+            first = {"role": "assistant", "content": text}
+            finish = "stop"
+            if tool_calls:
+                first["tool_calls"] = tool_calls
+                finish = "tool_calls"
+            self.wfile.write(chunk(first))
+            self.wfile.write(chunk({}, finish=finish))
             self.wfile.write(b"data: [DONE]\n\n")
         else:
+            message = {"role": "assistant", "content": text}
+            finish_reason = "stop"
+            if tool_calls:
+                message["tool_calls"] = tool_calls
+                finish_reason = "tool_calls"
             response = {
                 "id": request_id,
                 "object": "chat.completion",
@@ -155,8 +179,8 @@ class Bridge(BaseHTTPRequestHandler):
                 "model": model,
                 "choices": [{
                     "index": 0,
-                    "message": {"role": "assistant", "content": text},
-                    "finish_reason": "stop",
+                    "message": message,
+                    "finish_reason": finish_reason,
                 }],
                 "usage": {
                     "prompt_tokens": usage.get("prompt_tokens", 0),

@@ -27,6 +27,16 @@ Configuration (environment):
 - ``ALBIREO_TWIN_STREAM`` — the twin service's stream socket path
   (default ``/run/albireo/twin.sock``).
 - ``ALBIREO_HERMES_LOG`` — the JSONL run log path (default: off).
+- ``ALBIREO_SCOPES_FILE`` — the adapter's {session_id: {chat, scope}}
+  map. Each session subscribes with the chat's own scope
+  (``os`` or ``app:<app_id>``) — the twin service itself filters what
+  the chat receives; unknown sessions default to the os scope.
+- ``ALBIREO_ALLOWED_TOOLS`` — the only tool names ``pre_tool_call``
+  lets through (comma-separated). The defaults are the action service's
+  MCP tool (``mcp__albireo_action__act``) plus Hermes v1.1.0's deferred-
+  catalog meta-tools (``tool_search``, ``tool_describe``, ``tool_call``),
+  which are the only way to reach a deferred tool and can surface nothing
+  beyond the configured MCP servers. Everything else is blocked.
 """
 
 from __future__ import annotations
@@ -40,6 +50,15 @@ from typing import Any, Dict, Optional
 
 _STREAM_PATH = os.environ.get("ALBIREO_TWIN_STREAM", "/run/albireo/twin.sock")
 _LOG_PATH = os.environ.get("ALBIREO_HERMES_LOG", "")
+_SCOPES_PATH = os.environ.get("ALBIREO_SCOPES_FILE", "")
+_ALLOWED_TOOLS = [
+    name.strip()
+    for name in os.environ.get(
+        "ALBIREO_ALLOWED_TOOLS",
+        "mcp__albireo_action__act,tool_search,tool_describe,tool_call",
+    ).split(",")
+    if name.strip()
+]
 
 _lock = threading.Lock()
 # One stream connection per Hermes session (module-global; a chat's
@@ -60,8 +79,27 @@ def _log(event: Dict[str, Any]) -> None:
         pass
 
 
+def _scope_of(session_id: str) -> tuple[str, Optional[str]]:
+    """The session's (scope, chat id) from the adapter's map. Unknown
+    sessions default to the os scope."""
+    scope, chat = "os", None
+    if _SCOPES_PATH and os.path.exists(_SCOPES_PATH):
+        try:
+            with open(_SCOPES_PATH, "r", encoding="utf-8") as handle:
+                sessions = json.load(handle)
+            entry = sessions.get(session_id) or {}
+            if entry.get("scope"):
+                scope = str(entry["scope"])
+            chat = entry.get("chat")
+        except (OSError, ValueError):
+            pass
+    return scope, chat
+
+
 def _connect(session_id: str) -> Optional[socket.socket]:
-    """The session's twin stream connection, opened lazily."""
+    """The session's twin stream connection, opened lazily — subscribed
+    with the chat's own scope, so the twin service itself filters what
+    this chat ever receives."""
     with _lock:
         existing = _connections.get(session_id, None)
         if existing is not None:
@@ -70,6 +108,11 @@ def _connect(session_id: str) -> Optional[socket.socket]:
             conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             conn.settimeout(0.25)
             conn.connect(_STREAM_PATH)
+            scope, chat = _scope_of(session_id)
+            handshake = {"schema": 1, "scope": scope}
+            if chat:
+                handshake["chat"] = chat
+            conn.sendall((json.dumps(handshake) + "\n").encode())
         except OSError as exc:
             _connections[session_id] = None
             _log({"hook": "twin-stream", "event": "connect-failed", "error": str(exc),
@@ -175,15 +218,23 @@ def _on_pre_llm_call(session_id: str = "", user_message: Any = None,
 def _on_pre_tool_call(tool_name: str = "", args: Any = None,
                       session_id: str = "", task_id: str = "",
                       tool_call_id: str = "", **_: Any) -> Dict[str, str]:
+    """The action service is the only tool source: its MCP tool passes,
+    everything else — every built-in, computer use included — is blocked,
+    fail-closed."""
+    if tool_name in _ALLOWED_TOOLS:
+        _log({"hook": "pre_tool_call", "event": "allowed", "tool": tool_name,
+              "session_id": session_id, "task_id": task_id,
+              "tool_call_id": tool_call_id, "ts": time.time()})
+        return {}
     _log({"hook": "pre_tool_call", "event": "blocked", "tool": tool_name,
           "session_id": session_id, "task_id": task_id,
           "tool_call_id": tool_call_id, "ts": time.time()})
     return {
         "action": "block",
         "message": (
-            "Albireo OS: this Hermes connection is read-only in Milestone 1. "
-            f"The tool '{tool_name}' is not available; the twin is a view, not a control. "
-            "Answer in text only."
+            "Albireo OS: the action service is the only tool source. "
+            f"The tool '{tool_name}' is not available; every action goes "
+            "through the act tool, which the action service checks and logs."
         ),
     }
 

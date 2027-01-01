@@ -17,3 +17,4 @@ node_modules/
 services/watcher/watcher
 installer/client/albireo-client
 installer/client/client
+__pycache__/

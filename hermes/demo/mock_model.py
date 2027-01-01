@@ -23,6 +23,12 @@ REPLY_TEXT = (
     "connection is read-only in Milestone 1, so I will answer in text."
 )
 
+TOOL_REPLY_TEXT = (
+    "The action ran: the action service checked and logged it, and the "
+    "result came back through the act tool. The screen delta from the "
+    "result is what I work from now."
+)
+
 
 class Mock(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802 — http.server API
@@ -45,14 +51,71 @@ class Mock(BaseHTTPRequestHandler):
             }, ensure_ascii=False) + "\n")
 
         prompt_chars = sum(len(str(m.get("content", ""))) for m in body.get("messages") or [])
-        reply = {
+        tools = body.get("tools") or []
+        has_tool_result = any(
+            str(m.get("role", "")) == "tool" for m in body.get("messages") or [])
+        if tools and not has_tool_result:
+            # The scripted action: the first tool on the wire, called with a
+            # free catalog action. The next request (carrying the tool
+            # result) answers in text.
+            names = [t.get("function", {}).get("name", "")
+                     for t in tools if isinstance(t, dict)]
+            if "tool_call" in names:
+                # v1.1.0's deferred catalog: the act tool is invoked
+                # through the tool_call meta-tool.
+                function_name = "tool_call"
+                arguments = json.dumps({"calls": [{
+                    "name": "mcp__albireo_action__act",
+                    "arguments": {
+                        "action": "command.run",
+                        "args": {"command": "echo adapter-proof"},
+                        "why": "The user asked for the proof action.",
+                    },
+                }]})
+            else:
+                function_name = names[0] if names else "act"
+                arguments = json.dumps({
+                    "action": "command.run",
+                    "args": {"command": "echo adapter-proof"},
+                    "why": "The user asked for the proof action.",
+                })
+            reply = {
+                "id": "mock-toolcall",
+                "object": "chat.completion",
+                "created": int(time.time()),
+                "model": body.get("model", "local-model"),
+                "choices": [{
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [{
+                            "id": "call-adapter-1",
+                            "type": "function",
+                            "function": {
+                                "name": function_name,
+                                "arguments": arguments,
+                            },
+                        }],
+                    },
+                    "finish_reason": "tool_calls",
+                }],
+                "usage": {
+                    "prompt_tokens": prompt_chars // 4,
+                    "completion_tokens": 8,
+                    "total_tokens": prompt_chars // 4 + 8,
+                },
+            }
+        else:
+            reply = {
             "id": "mock-1",
             "object": "chat.completion",
             "created": int(time.time()),
             "model": body.get("model", "local-model"),
             "choices": [{
                 "index": 0,
-                "message": {"role": "assistant", "content": REPLY_TEXT},
+                "message": {"role": "assistant",
+                            "content": TOOL_REPLY_TEXT if has_tool_result else REPLY_TEXT},
                 "finish_reason": "stop",
             }],
             "usage": {

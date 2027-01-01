@@ -39,7 +39,7 @@ DEMO = Path(os.environ.get("ALBIREO_DEMO_DIR", "/tmp/albireo-demo"))
 HERMES_HOME = DEMO / "hermes-home"
 HERMES_V11 = Path(os.environ.get("HERMES_V11_DIR", "/tmp/hermes-ref"))
 HERMES_BIN = HERMES_V11 / ".hermes" / "bin" / "hermes"
-TWIN_BIN = REPO / "services" / "twin" / "target" / "debug" / "twin-service"
+TWIN_BIN = REPO / "target" / "debug" / "twin-service"
 GATEWAY_SRC = REPO / "services" / "gateway"
 
 # Every toolset Hermes v1.1.0 ships (tools/toolsets.py), disabled —

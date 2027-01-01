@@ -45,16 +45,19 @@ type usageRequest struct {
 }
 
 type wireMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role       string          `json:"role"`
+	Content    string          `json:"content"`
+	ToolCalls  json.RawMessage `json:"tool_calls,omitempty"`
+	ToolCallID string          `json:"tool_call_id,omitempty"`
 }
 
 type chatRequest struct {
-	Model     string         `json:"model"`
-	Messages  []wireMessage  `json:"messages"`
-	MaxTokens int            `json:"max_tokens,omitempty"`
-	Usage     *usageRequest  `json:"usage,omitempty"`
-	Provider  *providerBlock `json:"provider,omitempty"`
+	Model     string          `json:"model"`
+	Messages  []wireMessage   `json:"messages"`
+	Tools     json.RawMessage `json:"tools,omitempty"`
+	MaxTokens int             `json:"max_tokens,omitempty"`
+	Usage     *usageRequest   `json:"usage,omitempty"`
+	Provider  *providerBlock  `json:"provider,omitempty"`
 }
 
 type chatResponse struct {
@@ -62,7 +65,8 @@ type chatResponse struct {
 	Provider string `json:"provider"`
 	Choices  []struct {
 		Message struct {
-			Content string `json:"content"`
+			Content   string          `json:"content"`
+			ToolCalls json.RawMessage `json:"tool_calls,omitempty"`
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
@@ -85,6 +89,7 @@ type chatResponse struct {
 // Completion is what one exchange produced.
 type Completion struct {
 	Text             string
+	ToolCalls        json.RawMessage
 	Model            string
 	Provider         string
 	PromptTokens     int64
@@ -140,10 +145,13 @@ func (c *Client) Complete(ctx context.Context, pair ModelPair, request LLMReques
 		messages = append(messages, wireMessage{Role: "system", Content: request.System})
 	}
 	for _, message := range request.Messages {
-		messages = append(messages, wireMessage{Role: message.Role, Content: message.Content})
+		messages = append(messages, wireMessage{
+			Role: message.Role, Content: message.Content,
+			ToolCalls: message.ToolCalls, ToolCallID: message.ToolCallID,
+		})
 	}
 
-	body := chatRequest{Model: pair.Model, Messages: messages, MaxTokens: maxOutputTokens}
+	body := chatRequest{Model: pair.Model, Messages: messages, Tools: request.Tools, MaxTokens: maxOutputTokens}
 	endpoint := c.baseURL
 	if pair.IsCloud() {
 		// The privacy block and usage accounting are OpenRouter settings. A local
@@ -207,9 +215,10 @@ func (c *Client) Complete(ctx context.Context, pair ModelPair, request LLMReques
 	}
 
 	completion := Completion{
-		Text:     parsed.Choices[0].Message.Content,
-		Model:    parsed.Model,
-		Provider: parsed.Provider,
+		Text:      parsed.Choices[0].Message.Content,
+		ToolCalls: parsed.Choices[0].Message.ToolCalls,
+		Model:     parsed.Model,
+		Provider:  parsed.Provider,
 	}
 	if completion.Model == "" {
 		completion.Model = pair.Model
@@ -231,6 +240,9 @@ func (c *Client) Complete(ctx context.Context, pair ModelPair, request LLMReques
 	// No usage from the server: estimate, and say so rather than pretending.
 	completion.PromptTokens = EstimatePromptTokens(rolesOf(request, messages), contentsOf(messages))
 	completion.CompletionTokens = estimateTextTokens(completion.Text)
+	if len(completion.ToolCalls) > 0 {
+		completion.CompletionTokens += estimateTextTokens(string(completion.ToolCalls))
+	}
 	completion.TotalTokens = completion.PromptTokens + completion.CompletionTokens
 	completion.UsageSource = "estimated"
 	return completion, nil

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strconv"
 )
 
@@ -28,23 +29,29 @@ const (
 	OriginSuggestion  Origin = "suggestion"
 )
 
-// Message is one turn of the conversation. Only text is accepted: the gateway
-// passes the twin as text and has no use for attachments.
+// Message is one turn of the conversation. The text is what M1 needed; the
+// tool fields are model wire for the Wave-2 action path — an assistant
+// message may carry the calls it made, and a tool message carries the
+// result with the call id it answers. The gateway passes them through
+// opaquely; the action service behind the tool stays the only tool source.
 type Message struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role       string          `json:"role"`
+	Content    string          `json:"content"`
+	ToolCalls  json.RawMessage `json:"tool_calls,omitempty"`
+	ToolCallID string          `json:"tool_call_id,omitempty"`
 }
 
 // LLMRequest is what the Hermes adapter sends.
 type LLMRequest struct {
-	Schema          int       `json:"schema"`
-	Request         string    `json:"request"`
-	Chat            string    `json:"chat"`
-	Alias           string    `json:"alias"`
-	Origin          Origin    `json:"origin"`
-	Messages        []Message `json:"messages"`
-	MaxOutputTokens int       `json:"max_output_tokens"`
-	System          string    `json:"system"`
+	Schema          int             `json:"schema"`
+	Request         string          `json:"request"`
+	Chat            string          `json:"chat"`
+	Alias           string          `json:"alias"`
+	Origin          Origin          `json:"origin"`
+	Messages        []Message       `json:"messages"`
+	MaxOutputTokens int             `json:"max_output_tokens"`
+	System          string          `json:"system"`
+	Tools           json.RawMessage `json:"tools,omitempty"`
 }
 
 // Usage is the token accounting for one exchange.
@@ -65,6 +72,7 @@ type LLMResponse struct {
 	Message              string          `json:"message,omitempty"`
 	RequiresConfirmation bool            `json:"requires_confirmation,omitempty"`
 	Text                 string          `json:"text,omitempty"`
+	ToolCalls            json.RawMessage `json:"tool_calls,omitempty"`
 	Model                string          `json:"model,omitempty"`
 	Provider             string          `json:"provider,omitempty"`
 	Alias                string          `json:"alias,omitempty"`
@@ -109,9 +117,9 @@ func (r LLMRequest) Validate() error {
 	}
 	for _, message := range r.Messages {
 		switch message.Role {
-		case "system", "user", "assistant":
+		case "system", "user", "assistant", "tool":
 		default:
-			return &RequestError{Code: CodeBadRequest, Message: "message role " + message.Role + " is not system, user or assistant"}
+			return &RequestError{Code: CodeBadRequest, Message: "message role " + message.Role + " is not system, user, assistant or tool"}
 		}
 	}
 	return nil

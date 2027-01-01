@@ -240,3 +240,99 @@ func TestTheSystemPromptAndMessagesKeepTheirOrder(t *testing.T) {
 		t.Fatalf("the turns must keep their order, got %v", last)
 	}
 }
+
+// Tools are model wire: the definitions must reach the provider and any
+// tool calls must come back — the gateway stays opaque to their meaning
+// (the action service is the only tool source; the gateway only carries).
+
+const toolsWire = `[{"type":"function","function":{"name":"mcp_act","description":"run an approved action","parameters":{"type":"object","properties":{"action":{"type":"string"}}}}}]`
+
+const toolCallAnswer = `{
+	"model": "openai/gpt-4o-mini",
+	"provider": "OpenAI",
+	"choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [{"id": "call-1", "type": "function", "function": {"name": "mcp_act", "arguments": "{\"action\":\"command.run\"}"}}]}, "finish_reason": "tool_calls"}],
+	"usage": {"prompt_tokens": 42, "completion_tokens": 7, "total_tokens": 49, "cost": 0.0000123}
+}`
+
+func TestToolDefinitionsReachTheProviderVerbatim(t *testing.T) {
+	server, captured := fakeProvider(t, goodAnswer, 200)
+	client := NewClient("key", server.URL)
+	request := sampleRequest()
+	request.Tools = json.RawMessage(toolsWire)
+	_, err := client.Complete(context.Background(), cloudPair(), request, 256)
+	if err != nil {
+		t.Fatalf("complete: %v", err)
+	}
+	sent := (*captured)[0].body["tools"]
+	if sent == nil {
+		t.Fatal("the tool definitions never reached the provider")
+	}
+	encoded, _ := json.Marshal(sent)
+	var sentTools []any
+	if json.Unmarshal(encoded, &sentTools) != nil || len(sentTools) == 0 {
+		t.Fatalf("tools did not pass through as a list: %s", encoded)
+	}
+	if !strings.Contains(string(encoded), "mcp_act") {
+		t.Errorf("the tool definitions were altered on the way: %s", encoded)
+	}
+	// A request WITHOUT tools must not invent an empty tools field.
+	request.Tools = nil
+	_, err = client.Complete(context.Background(), cloudPair(), request, 256)
+	if err != nil {
+		t.Fatalf("complete: %v", err)
+	}
+	if _, present := (*captured)[1].body["tools"]; present {
+		t.Error("an empty tools field was sent anyway")
+	}
+}
+
+func TestToolCallsComeBackUnchanged(t *testing.T) {
+	server, captured := fakeProvider(t, toolCallAnswer, 200)
+	client := NewClient("key", server.URL)
+	request := sampleRequest()
+	request.Tools = json.RawMessage(toolsWire)
+	completion, err := client.Complete(context.Background(), cloudPair(), request, 256)
+	if err != nil {
+		t.Fatalf("complete: %v", err)
+	}
+	if !strings.Contains(string(completion.ToolCalls), `"call-1"`) {
+		t.Fatalf("the tool calls did not come back: %q", completion.ToolCalls)
+	}
+	if !strings.Contains(string(completion.ToolCalls), "command.run") {
+		t.Errorf("the tool call arguments were altered: %s", completion.ToolCalls)
+	}
+	_ = captured
+}
+
+// Tool results are model wire too: after a tool call the conversation
+// carries an assistant message with tool_calls and a tool message with the
+// result and its call id — the provider needs all of it to answer.
+func TestToolResultsAndCallIdsCrossToTheProvider(t *testing.T) {
+	server, captured := fakeProvider(t, goodAnswer, 200)
+	client := NewClient("key", server.URL)
+	request := sampleRequest()
+	request.Tools = json.RawMessage(toolsWire)
+	request.Messages = append(request.Messages,
+		Message{Role: "assistant", Content: "",
+			ToolCalls: json.RawMessage(`[{"id":"call-1","type":"function","function":{"name":"mcp__albireo_action__act"}}]`)},
+		Message{Role: "tool", Content: "action done", ToolCallID: "call-1"},
+	)
+	if err := request.Validate(); err != nil {
+		t.Fatalf("a tool result message must be valid: %v", err)
+	}
+	_, err := client.Complete(context.Background(), cloudPair(), request, 256)
+	if err != nil {
+		t.Fatalf("complete: %v", err)
+	}
+	body := (*captured)[0].body
+	marshalled, _ := json.Marshal(body["messages"])
+	if !strings.Contains(string(marshalled), `"tool_calls"`) {
+		t.Errorf("the assistant's tool_calls never reached the provider: %s", marshalled)
+	}
+	if !strings.Contains(string(marshalled), `"tool_call_id":"call-1"`) {
+		t.Errorf("the tool result lost its call id: %s", marshalled)
+	}
+	if !strings.Contains(string(marshalled), `"role":"tool"`) {
+		t.Errorf("the tool result role vanished: %s", marshalled)
+	}
+}

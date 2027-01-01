@@ -150,13 +150,14 @@ func (g *Gateway) Handle(ctx context.Context, request LLMRequest) LLMResponse {
 	}
 
 	response := LLMResponse{
-		Schema:   SchemaVersion,
-		Request:  request.Request,
-		Status:   "ok",
-		Text:     completion.Text,
-		Model:    completion.Model,
-		Provider: completion.Provider,
-		Alias:    pair.Alias,
+		Schema:    SchemaVersion,
+		Request:   request.Request,
+		Status:    "ok",
+		Text:      completion.Text,
+		ToolCalls: completion.ToolCalls,
+		Model:     completion.Model,
+		Provider:  completion.Provider,
+		Alias:     pair.Alias,
 		Usage: &Usage{
 			PromptTokens:     completion.PromptTokens,
 			CompletionTokens: completion.CompletionTokens,

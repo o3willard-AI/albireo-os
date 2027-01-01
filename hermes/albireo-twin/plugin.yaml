@@ -1,6 +1,6 @@
 name: albireo-twin
 version: 1.0.0
-description: "Albireo OS M1 read-only connection: injects the current twin (snapshot + recent deltas) on every turn and vetoes every tool call — the twin is the only view, and nothing can act."
+description: "Albireo OS connection: injects the chat-scoped twin (the twin service filters by the subscribed scope) on every turn, and lets through only the action service's MCP tool — every built-in is blocked."
 author: "Albireo OS"
 provides_hooks:
   - pre_llm_call

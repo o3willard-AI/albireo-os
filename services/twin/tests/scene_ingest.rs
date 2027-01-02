@@ -570,3 +570,177 @@ fn an_ambiguous_pair_without_a_focus_signal_is_refused_not_guessed() {
         "each nests its own:\n{text2}"
     );
 }
+
+// --------------------------------------------------------------------
+// wi-desktop-16: bind content across the app-identity mismatch.
+// The scene names the app by its Wayland id (org.gtk.Demo4); AT-SPI
+// names it by its process name (gtk4-demo). The exact (app, title)
+// match stays primary; a UNIQUE title may reconcile them; a shared
+// title still refuses.
+// --------------------------------------------------------------------
+
+const MISMATCH_SCENE: &str = r#"{
+  "schema": "albireo.desktop.scene/1",
+  "source": "compositor",
+  "output": { "name": "winit", "size": [1024, 768], "scale": 1, "taskbar_h": 48 },
+  "toplevels": [
+    { "id": "w1", "app_id": "org.gtk.Demo4", "title": "GTK Demo", "rect": [512, 360, 800, 600], "stacking": 0, "focused": true, "scope": "app:org.gtk.Demo4" }
+  ]
+}"#;
+
+fn proc_frame(id: &str, title: &str, app: &str) -> WindowFrame {
+    WindowFrame {
+        id: id.into(),
+        title: Some(title.into()),
+        app: Some(app.into()),
+        rect: None,
+        stacking: 0,
+        focused: false,
+        hidden: false,
+        minimized: false,
+        covered: false,
+    }
+}
+
+#[test]
+fn a_unique_title_binds_across_the_app_identity_mismatch() {
+    // The live bring-up's exact case: the scene says
+    // org.gtk.Demo4, the a11y source says gtk4-demo, the title
+    // "GTK Demo" matches — and is unique — so it reconciles them.
+    let record = SceneRecord::parse(MISMATCH_SCENE).unwrap();
+    let mut svc = TwinService::new();
+    svc.apply_events(&[
+        SourceEvent::Window(proc_frame("a300", "GTK Demo", "gtk4-demo")),
+        SourceEvent::A11yContent {
+            window: "a300".into(),
+            nodes: vec![Node {
+                role: Role::Button,
+                id: "e5".into(),
+                title: Some("Aspect Frame".into()),
+                attrs: vec![],
+                children: vec![],
+            }],
+        },
+    ]);
+
+    svc.apply_scene(&record);
+
+    let mut sub = Subscriber::new(Scope::App("org.gtk.Demo4".into()));
+    let text = snapshot_text(&svc, &mut sub);
+    assert!(
+        text.contains("win w1 \"GTK Demo\" app=org.gtk.Demo4"),
+        "the scene window renders:\n{text}"
+    );
+    assert!(
+        text.contains("button e5 \"Aspect Frame\""),
+        "the a11y content binds across the app mismatch:\n{text}"
+    );
+    assert!(
+        !text.contains("a300"),
+        "the a11y geometry-only record is dropped, not rendered twice:\n{text}"
+    );
+}
+
+#[test]
+fn a_shared_title_across_apps_still_refuses_the_fallback() {
+    // Two apps each showing "Untitled": the title is NOT unique, so
+    // the fallback must not fire — both windows refuse honestly
+    // (content-binding-ambiguous), never guess.
+    let scene = MISMATCH_SCENE
+        .replace("GTK Demo", "Untitled")
+        .replace("org.gtk.Demo4", "org.example.One");
+    let record = SceneRecord::parse(&scene).unwrap();
+    let mut svc = TwinService::new();
+    svc.apply_events(&[
+        SourceEvent::Window(proc_frame("a300", "Untitled", "proc-one")),
+        SourceEvent::A11yContent {
+            window: "a300".into(),
+            nodes: vec![Node {
+                role: Role::Button,
+                id: "e5".into(),
+                title: Some("First content".into()),
+                attrs: vec![],
+                children: vec![],
+            }],
+        },
+        SourceEvent::Window(proc_frame("a400", "Untitled", "proc-two")),
+        SourceEvent::A11yContent {
+            window: "a400".into(),
+            nodes: vec![Node {
+                role: Role::Button,
+                id: "e6".into(),
+                title: Some("Second content".into()),
+                attrs: vec![],
+                children: vec![],
+            }],
+        },
+    ]);
+
+    svc.apply_scene(&record);
+
+    let mut sub = Subscriber::new(Scope::Os);
+    let text = snapshot_text(&svc, &mut sub);
+    assert!(
+        !text.contains("First content") && !text.contains("Second content"),
+        "no guessed content leaks:\n{text}"
+    );
+    assert!(
+        text.contains("reason=content-binding-ambiguous"),
+        "the refusal is the honest ambiguous one, not no-source:\n{text}"
+    );
+    assert!(
+        !text.contains("no-content-source"),
+        "a title match exists, so no-content-source would be a lie:\n{text}"
+    );
+}
+
+#[test]
+fn the_exact_app_and_title_match_wins_over_the_title_only_fallback() {
+    // Both an exact (app, title) candidate and a same-title
+    // different-app candidate exist: the exact match must win, not
+    // whichever title match comes first.
+    let scene = MISMATCH_SCENE.replace("zenity", "x"); // keep shape
+    let scene = scene
+        .replace("org.gtk.Demo4", "zenity")
+        .replace("GTK Demo", "Dialog");
+    let record = SceneRecord::parse(&scene).unwrap();
+    let mut svc = TwinService::new();
+    // Registry order: the WRONG (title-only) candidate first.
+    svc.apply_events(&[
+        SourceEvent::Window(proc_frame("a500", "Dialog", "some-other-proc")),
+        SourceEvent::A11yContent {
+            window: "a500".into(),
+            nodes: vec![Node {
+                role: Role::Button,
+                id: "e9".into(),
+                title: Some("WRONG".into()),
+                attrs: vec![],
+                children: vec![],
+            }],
+        },
+        SourceEvent::Window(proc_frame("a600", "Dialog", "zenity")),
+        SourceEvent::A11yContent {
+            window: "a600".into(),
+            nodes: vec![Node {
+                role: Role::Button,
+                id: "e7".into(),
+                title: Some("RIGHT".into()),
+                attrs: vec![],
+                children: vec![],
+            }],
+        },
+    ]);
+
+    svc.apply_scene(&record);
+
+    let mut sub = Subscriber::new(Scope::App("zenity".into()));
+    let text = snapshot_text(&svc, &mut sub);
+    assert!(
+        text.contains("RIGHT"),
+        "the exact (app, title) match wins:\n{text}"
+    );
+    assert!(
+        !text.contains("WRONG"),
+        "the title-only candidate must not steal the binding:\n{text}"
+    );
+}

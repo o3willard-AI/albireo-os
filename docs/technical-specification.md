@@ -135,7 +135,7 @@ Services talk over local Unix sockets using JSON messages, each with a `schema` 
 | Action service | Log | Log entry | Every field listed in the product specification |
 | Hermes | LLM gateway | LLM request | Chat ID, model alias |
 
-**M1 implementation notes on this table (wi-albireo-03/04/07):** the
+**M1 implementation notes on this table (wi-albireo-03/04/07,16):** the
 *Twin ← Desktop and adapters* row is live as the strict screen-change
 contract in `services/twin/src/service/receive.rs` (schema 1, unknown
 fields refused, the DSL fragment parsed by the twin's own parser); the
@@ -143,7 +143,12 @@ fields refused, the DSL fragment parsed by the twin's own parser); the
 `services/twin/src/service/stream.rs` — a local socket where each
 connection is one subscribed chat receiving the current snapshot, then
 deltas, as NDJSON envelopes carrying scope, `rev` and the Twin DSL
-text, with the per-chat Chat ID binding arriving with the desktop app;
+text, with the per-chat Chat ID binding arriving with the desktop app.
+The twin binds AT-SPI content to a scene window by exact (app, title);
+when the two sources name the same app differently (the Wayland
+`app_id` vs the AT-SPI process name), a window title unique across
+all candidates may reconcile them — a shared title still refuses
+(`content-binding-ambiguous`) rather than guessing (wi-desktop-16);
 the *Hermes → LLM gateway* row is reached through the gateway bridge
 (`hermes/gateway_bridge.py`), which translates OpenAI HTTP (including
 SSE, which v1.1.0 streams on every turn) to and from the gateway's

@@ -218,24 +218,33 @@ fn map_order(id: &str) -> u64 {
         .unwrap_or(u64::MAX)
 }
 
-/// Whether any a11y candidate matches this frame's (app, title) at
-/// all — distinguishes "no source described it" from "two same-
-/// titled windows cannot be told apart".
+/// Whether any a11y candidate could describe this frame — by the
+/// exact (app, title) match or by the unique-title fallback —
+/// distinguishes "no source described it" from "a match exists but
+/// cannot be disambiguated". Called only after `bind_content` refused,
+/// so a candidate with the frame's title here means the title was
+/// shared (ambiguous), never merely mismatched by app alone.
 fn content_could_exist(
     candidates: &[(Option<String>, Option<String>, bool, Content)],
     frame: &WindowFrame,
 ) -> bool {
-    candidates.iter().any(|(a, t, _, _)| {
-        a.as_deref() == frame.app.as_deref() && t.as_deref() == frame.title.as_deref()
-    })
+    candidates
+        .iter()
+        .any(|(_, t, _, _)| t.as_deref() == frame.title.as_deref())
 }
 
-/// Binds one scene frame to the best a11y candidate: a unique
-/// (app, title) match wins; among duplicates, the compositor's
-/// `focused` truth pairs with the a11y ACTIVE bit — at most one
-/// window is focused, so at most one candidate can match it.
-/// Anything still ambiguous is refused (None) — the caller marks
-/// the window honestly instead of guessing.
+/// Binds one scene frame to the best a11y candidate.
+///
+/// 1. The exact (app, title) match is primary — it is correct when
+///    the two sources agree, and it disambiguates same-titled windows
+///    of the same app (with `focused`/ACTIVE pairing among
+///    duplicates). It is never degraded.
+/// 2. When the exact match finds nothing and the app names disagree
+///    (the scene's Wayland `app_id` vs the a11y process name — the
+///    wi-desktop-16 bring-up's org.gtk.Demo4 ↔ gtk4-demo case), a
+///    title that is unique across ALL candidates reconciles them.
+/// 3. Anything still ambiguous is refused (None) — the caller marks
+///    the window honestly instead of guessing.
 fn bind_content(
     candidates: &mut Vec<(Option<String>, Option<String>, bool, Content)>,
     frame: &WindowFrame,
@@ -249,7 +258,7 @@ fn bind_content(
         .map(|(i, _)| i)
         .collect();
     let pick = match matches.len() {
-        0 => return None,
+        0 => return title_only_fallback(candidates, frame),
         1 => matches[0],
         _ => {
             let focused: Vec<usize> = matches
@@ -264,4 +273,28 @@ fn bind_content(
         }
     };
     Some(candidates.swap_remove(pick).3)
+}
+
+/// The app-identity reconciliation (wi-desktop-16): with no exact
+/// (app, title) match, a title unique across ALL candidates binds —
+/// the two sources name the same app differently (the Wayland
+/// reverse-DNS id vs the AT-SPI process name), and a unique window
+/// title is the honest bridge. A title shared by more than one
+/// candidate is refused: two apps each showing "Untitled" must never
+/// bind by order or guess.
+fn title_only_fallback(
+    candidates: &mut Vec<(Option<String>, Option<String>, bool, Content)>,
+    frame: &WindowFrame,
+) -> Option<Content> {
+    let title = frame.title.as_deref()?;
+    let by_title: Vec<usize> = candidates
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, t, _, _))| t.as_deref() == Some(title))
+        .map(|(i, _)| i)
+        .collect();
+    match by_title.len() {
+        1 => Some(candidates.swap_remove(by_title[0]).3),
+        _ => None,
+    }
 }

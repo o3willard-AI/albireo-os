@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::model::{Message, Scope};
 use crate::serialize;
+use crate::service::scene::SceneRecord;
 use crate::service::{Subscriber, TwinService};
 
 /// One subscribed chat: its stream socket and its own subscriber state.
@@ -81,9 +82,28 @@ fn parse_handshake(line: &str) -> Handshake {
 /// Serves the channel until the batch control channel closes. Each
 /// line written to a connection is one envelope; connections opened
 /// later start from the current state, not the beginning.
+///
+/// The a11y-only entry point: no compositor scene, so the streamed
+/// twin carries content but no geometry (wi-desktop-18 preserved it
+/// as the `--live --stream` default).
 pub fn serve_gated(
     path: &Path,
     batches: Receiver<Vec<crate::service::SourceEvent>>,
+) -> std::io::Result<()> {
+    serve_gated_with_scene(path, batches, None)
+}
+
+/// The merged §3 channel (wi-desktop-18): `serve_gated` plus the
+/// compositor's scene — each timeline tick applies the a11y events,
+/// then every pending scene record (in order, the freshest last),
+/// so what flows to a subscribed chat is the merged twin: the
+/// scene's rect/stacking/focused/`app_id` bound to the a11y content,
+/// exactly as `--watch` already prints — but over the stream socket.
+/// Without a scene receiver this is `serve_gated`, unchanged.
+pub fn serve_gated_with_scene(
+    path: &Path,
+    batches: Receiver<Vec<crate::service::SourceEvent>>,
+    scene_batches: Option<Receiver<SceneRecord>>,
 ) -> std::io::Result<()> {
     let _ = std::fs::remove_file(path);
     let listener = UnixListener::bind(path)?;
@@ -136,11 +156,20 @@ pub fn serve_gated(
         });
     }
 
-    // The timeline: apply each gated batch, push what changed to every
-    // subscriber.
+    // The timeline: apply each gated batch, then every pending
+    // compositor scene (in order), then push what changed to every
+    // subscriber. The scene is applied AFTER the a11y events — the
+    // same order `--watch` uses: the a11y poll re-creates its
+    // geometry-less window records, and the scene merge binds their
+    // content to the compositor's frames.
     for batch in batches {
         let mut guard = state.lock().expect("twin state lock");
         guard.service.apply_events(&batch);
+        if let Some(scenes) = &scene_batches {
+            while let Ok(record) = scenes.try_recv() {
+                guard.service.apply_scene(&record);
+            }
+        }
         let SharedState {
             service,
             connections,
@@ -510,6 +539,148 @@ mod tests {
             "an app chat must never receive another application's selection"
         );
         assert!(!twin.contains("sel=7,13"), "the browser's sel leaked");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    // ------------------------------------------------------------------
+    // wi-desktop-18: the merged stream — scene geometry + a11y content.
+    // ------------------------------------------------------------------
+
+    const MERGED_SCENE_JSON: &str = r#"{
+      "schema": "albireo.desktop.scene/1",
+      "source": "compositor",
+      "output": { "name": "winit", "size": [1024, 768], "scale": 1, "taskbar_h": 48 },
+      "toplevels": [
+        { "id": "w1", "app_id": "zenity", "title": "Flights to Lisbon", "rect": [48, 48, 520, 380], "stacking": 0, "focused": true, "scope": "app:zenity" }
+      ]
+    }"#;
+
+    fn a11y_candidate_batch() -> Vec<crate::service::SourceEvent> {
+        use crate::model::Attr;
+        vec![
+            crate::service::SourceEvent::Window(crate::WindowFrame {
+                id: "a77".into(),
+                title: Some("Flights to Lisbon".into()),
+                app: Some("zenity".into()),
+                rect: None,
+                stacking: 0,
+                focused: true,
+                hidden: false,
+                minimized: false,
+                covered: false,
+            }),
+            crate::service::SourceEvent::A11yContent {
+                window: "a77".into(),
+                nodes: vec![crate::Node {
+                    role: crate::Role::Button,
+                    id: "e5".into(),
+                    title: Some("Search flights".into()),
+                    attrs: vec![Attr::Bare("focused".into())],
+                    children: vec![],
+                }],
+            },
+        ]
+    }
+
+    /// The merged stream: a scene record + a11y events, read back from
+    /// a scoped subscriber's envelope — the scene's rect/focused/app
+    /// bound to the a11y content, and the a11y-only record dropped.
+    #[test]
+    fn the_merged_stream_carries_scene_geometry_and_a11y_content() {
+        let dir = std::env::temp_dir().join(format!("twin-stream-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("merged{}.sock", std::process::id()));
+        let (tx, rx) = mpsc::channel();
+        let (scene_tx, scene_rx) = mpsc::channel();
+
+        std::thread::spawn({
+            let path = path.clone();
+            move || {
+                let _ = serve_gated_with_scene(&path, rx, Some(scene_rx));
+            }
+        });
+        for _ in 0..100 {
+            if let Ok(s) = UnixStream::connect(&path) {
+                drop(s);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+
+        let record = crate::service::scene::SceneRecord::parse(MERGED_SCENE_JSON).unwrap();
+        scene_tx.send(record).unwrap();
+        tx.send(a11y_candidate_batch()).unwrap();
+
+        let mut scoped = UnixStream::connect(&path).unwrap();
+        scoped
+            .write_all(b"{\"schema\":1,\"chat\":\"c-7\",\"scope\":\"app:zenity\"}\n")
+            .unwrap();
+        let mut line = String::new();
+        let _ = scoped.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+        BufReader::new(scoped.try_clone().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&line).expect("valid envelope");
+        let twin = value["twin"].as_str().unwrap_or_default();
+        assert!(
+            twin.contains("win w1 \"Flights to Lisbon\" app=zenity rect=48,48,520,380 focused"),
+            "the scene's geometry binds:\\n{twin}"
+        );
+        assert!(
+            twin.contains("button e5 \"Search flights\""),
+            "the a11y content binds to the scene window:\\n{twin}"
+        );
+        assert!(
+            !twin.contains("a77"),
+            "the a11y-only record must be dropped, not rendered twice:\\n{twin}"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// The default stays a11y-only: with no scene receiver, content
+    /// flows but carries no compositor geometry.
+    #[test]
+    fn the_stream_without_a_scene_stays_a11y_only() {
+        let dir = std::env::temp_dir().join(format!("twin-stream-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("a11yonly{}.sock", std::process::id()));
+        let (tx, rx) = mpsc::channel();
+
+        std::thread::spawn({
+            let path = path.clone();
+            move || {
+                let _ = serve_gated(&path, rx);
+            }
+        });
+        for _ in 0..100 {
+            if let Ok(s) = UnixStream::connect(&path) {
+                drop(s);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+
+        tx.send(a11y_candidate_batch()).unwrap();
+
+        let mut scoped = UnixStream::connect(&path).unwrap();
+        scoped
+            .write_all(b"{\"schema\":1,\"scope\":\"app:zenity\"}\n")
+            .unwrap();
+        let mut line = String::new();
+        let _ = scoped.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+        BufReader::new(scoped.try_clone().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&line).expect("valid envelope");
+        let twin = value["twin"].as_str().unwrap_or_default();
+        assert!(
+            twin.contains("button e5 \"Search flights\""),
+            "content still flows:\\n{twin}"
+        );
+        assert!(
+            !twin.contains("rect="),
+            "without a scene the stream carries no geometry:\\n{twin}"
+        );
         let _ = std::fs::remove_file(&path);
     }
 }

@@ -839,8 +839,10 @@ mod tests {
             "a frame callback carries the presentation time it always has"
         );
         assert!(
-            tick.contains("publish_scene()"),
-            "a tick republishes the scene"
+            tick.contains(
+                "self.publish_scene();\n        let _ = self.display_handle.flush_clients();"
+            ),
+            "a tick republishes the scene before it flushes the clients: the tick \n             also publishes on its no-output early return, so a plain contains() \n             would not notice a tick that stopped publishing for a live shell"
         );
         for header in [
             "pub fn unregister(&mut self, window: &Window) {",

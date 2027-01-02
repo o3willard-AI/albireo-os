@@ -1,8 +1,9 @@
-use std::{ffi::OsString, sync::Arc};
+use std::{ffi::OsString, sync::Arc, time::Duration};
 
 use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
     input::{Seat, SeatState},
+    output::Output,
     reexports::{
         calloop::{generic::Generic, EventLoop, Interest, LoopSignal, Mode, PostAction},
         wayland_server::{
@@ -31,6 +32,18 @@ use crate::window_actions::{Outcome, Request, Windows};
 use crate::{apps::AppRegistry, ui, CalloopData};
 
 use crate::scene::{OutputInfo, PublishPaths, ScenePublisher, ToplevelInfo};
+
+/// The frame cadence (wi-desktop-17): how often the shell tells its clients a
+/// frame is due and republishes the scene. 16 ms is a 60 Hz cadence.
+///
+/// **This runs on a calloop timer, not on winit's `Redraw`.** winit stops
+/// delivering `Redraw` to an occluded window (the shell runs nested during
+/// bring-up, and its host window can sit behind another), and a cadence that
+/// lives inside `Redraw` therefore stops: clients never receive a frame
+/// callback, so a GTK4 app connects and never commits, and a scene mutation
+/// never reaches the file. The shell must not be correct only while its own
+/// window happens to be visible.
+pub const FRAME_TICK: Duration = Duration::from_millis(16);
 
 /// The compositor's own per-toplevel record.
 #[derive(Debug, Clone)]
@@ -79,6 +92,9 @@ pub struct AlbireoShell {
     pub next_window: u64,
     /// Output logical size.
     pub output_size: (u32, u32),
+    /// The output the clients are told about (set by the winit backend),
+    /// so the frame cadence can address it without the backend.
+    pub output: Option<Output>,
     /// The scene publisher (socket + file).
     pub publisher: Option<ScenePublisher>,
     /// The desktop's chats (OS, topics, one per app).
@@ -169,6 +185,7 @@ impl AlbireoShell {
             focused: None,
             next_window: 0,
             output_size,
+            output: None,
             publisher,
             chats: ChatSet::new(),
             selection_tracker: None,
@@ -209,6 +226,9 @@ impl AlbireoShell {
                 self.focused = Some(top.clone());
             }
         }
+        // A window that is gone is a scene change: publish it now rather
+        // than waiting for a frame tick (wi-desktop-17).
+        self.publish_scene();
     }
 
     /// The stacking truth: `space.elements()` iterates z-order back
@@ -226,6 +246,9 @@ impl AlbireoShell {
     pub fn raise(&mut self, window: &Window) {
         self.space.raise_element(window, false);
         self.restack();
+        // Stacking is part of the scene, and the twin reads it: publish the
+        // new order the moment it changes (wi-desktop-17).
+        self.publish_scene();
     }
 
     /// Focuses a window: a compositor decision.
@@ -239,6 +262,8 @@ impl AlbireoShell {
                 smithay::utils::SERIAL_COUNTER.next_serial(),
             );
         }
+        // Focus is in the published scene too (wi-desktop-17).
+        self.publish_scene();
     }
 
     /// Refreshes a toplevel's title/app_id from its current state
@@ -385,6 +410,33 @@ impl AlbireoShell {
             let record = self.scene_record();
             publisher.publish(&record).ok();
         }
+    }
+
+    /// One tick of the frame cadence (wi-desktop-17).
+    ///
+    /// Sends a frame callback to every mapped window, flushes what the
+    /// clients made of it, and republishes the scene. This is what keeps the
+    /// shell's clients alive and its scene fresh when winit delivers no
+    /// `Redraw` at all (an occluded window): the cadence belongs to the
+    /// shell, not to the visibility of its own window. Pixels are the winit
+    /// backend's business, and only a `Redraw` can produce them.
+    pub fn frame_tick(&mut self) {
+        let Some(output) = self.output.clone() else {
+            // No output yet (before the winit backend registered it): there
+            // is nothing to address a frame callback to.
+            self.publish_scene();
+            return;
+        };
+        let now = self.start_time.elapsed();
+        self.space.elements().for_each(|window| {
+            window.send_frame(&output, now, Some(Duration::ZERO), |_, _| {
+                Some(output.clone())
+            })
+        });
+        self.space.refresh();
+        self.popups.cleanup();
+        self.publish_scene();
+        let _ = self.display_handle.flush_clients();
     }
 
     fn init_wayland_listener(
@@ -659,5 +711,146 @@ mod tests {
         let _ = &state.viewporter_state;
         let _ = &state.fractional_scale_state;
         let _ = &state.xdg_activation_state;
+    }
+
+    /// wi-desktop-17: the frame cadence publishes the scene by itself. The
+    /// unit suite has no window and therefore no `Redraw` at all — which is
+    /// exactly the state an occluded shell is in. If this passes, the cadence
+    /// does not depend on pixels being drawn.
+    #[test]
+    fn a_frame_tick_publishes_the_scene_without_a_redraw() {
+        let dir = std::env::temp_dir().join(format!("albireo-d17-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("scene.json");
+        let socket = dir.join("scene.sock");
+        let _ = std::fs::remove_file(&file);
+
+        let mut event_loop =
+            smithay::reexports::calloop::EventLoop::<crate::CalloopData>::try_new().unwrap();
+        let display = Display::<AlbireoShell>::new().unwrap();
+        let mut state = AlbireoShell::new(
+            &mut event_loop,
+            display,
+            (1024, 768),
+            Some(PublishPaths {
+                socket,
+                file: file.clone(),
+            }),
+        );
+
+        assert!(!file.exists(), "nothing is published before the first tick");
+        state.frame_tick();
+        let published =
+            std::fs::read_to_string(&file).expect("the tick published the scene, with no redraw");
+        let _: crate::scene::SceneRecord =
+            serde_json::from_str(&published).expect("the published scene parses");
+        assert!(
+            published.contains(ui::CHAT_APP_ID),
+            "the shell's own window is in the published scene: {published}"
+        );
+
+        // A tick over an unchanged scene costs one compare, not a rewrite.
+        let first = std::fs::metadata(&file).unwrap().modified().unwrap();
+        std::thread::sleep(Duration::from_millis(25));
+        state.frame_tick();
+        assert_eq!(
+            first,
+            std::fs::metadata(&file).unwrap().modified().unwrap(),
+            "an unchanged scene is not rewritten"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The source of a function or match arm, from its header to the closing
+    /// brace that ends it (string literals are skipped).
+    fn body_of<'a>(source: &'a str, header: &str) -> &'a str {
+        let start = source
+            .find(header)
+            .unwrap_or_else(|| panic!("{header} is not in the source"));
+        let bytes = source.as_bytes();
+        let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
+        for i in start..bytes.len() {
+            let c = bytes[i] as char;
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if c == '\\' {
+                    escaped = true;
+                } else if c == '"' {
+                    in_string = false;
+                }
+                continue;
+            }
+            match c {
+                '"' => in_string = true,
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return &source[start..=i];
+                    }
+                }
+                _ => (),
+            }
+        }
+        panic!("{header} has no closing brace");
+    }
+
+    /// wi-desktop-17, the shape of the fix: the cadence lives on a periodic
+    /// timer, `Redraw` only renders, and a scene mutation publishes at once.
+    /// A source check is the honest instrument here — the alternative is a
+    /// live GTK4 client (docs/shell-bring-up.md) or nothing at all.
+    #[test]
+    fn the_frame_cadence_is_timer_driven_and_mutations_publish() {
+        let winit = include_str!("winit.rs");
+        let redraw = body_of(winit, "WinitEvent::Redraw => {");
+        assert!(
+            !redraw.contains("publish_scene"),
+            "the cadence is not allowed to live inside Redraw: an occluded window \
+             gets no Redraw, so the scene would freeze"
+        );
+        assert!(
+            !redraw.contains("send_frame"),
+            "frame callbacks are not allowed to live inside Redraw: an occluded \
+             window gets no Redraw, so a client would starve for a frame"
+        );
+        let timer = body_of(winit, "Timer::from_duration(FRAME_TICK)");
+        assert!(
+            timer.contains("frame_tick()"),
+            "the timer drives the cadence"
+        );
+        assert!(
+            timer.contains("request_redraw()"),
+            "the timer asks for the pixels, which only Redraw can produce"
+        );
+        assert!(
+            timer.contains("TimeoutAction::ToDuration(FRAME_TICK)"),
+            "the cadence is periodic: the timer re-arms itself"
+        );
+
+        let state = include_str!("state.rs");
+        let tick = body_of(state, "pub fn frame_tick(&mut self) {");
+        assert!(
+            tick.contains("send_frame"),
+            "a tick tells clients a frame is due"
+        );
+        assert!(
+            tick.contains("start_time.elapsed()"),
+            "a frame callback carries the presentation time it always has"
+        );
+        assert!(
+            tick.contains("publish_scene()"),
+            "a tick republishes the scene"
+        );
+        for header in [
+            "pub fn unregister(&mut self, window: &Window) {",
+            "pub fn raise(&mut self, window: &Window) {",
+            "pub fn focus(&mut self, window: &Window) {",
+        ] {
+            assert!(
+                body_of(state, header).contains("publish_scene()"),
+                "{header} changes the scene and must publish it at once"
+            );
+        }
     }
 }

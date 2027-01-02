@@ -54,14 +54,136 @@ class Mock(BaseHTTPRequestHandler):
         tools = body.get("tools") or []
         has_tool_result = any(
             str(m.get("role", "")) == "tool" for m in body.get("messages") or [])
-        # The real-window demo's reading turn (wi-desktop-19): the input
-        # IS the live wire -- the injected twin carrying the mapped
-        # window's own list. Answer it in text, directly, naming the real
-        # entries found in the input; no action is needed to read.
+        # The input IS the live wire (wi-desktop-19/20): the messages
+        # the model received, injected twin included.
         import re as _re
         all_text = "\n".join(
             str(m.get("content", "")) for m in body.get("messages") or [])
-        if ("What does the demo window list?" in all_text
+
+        # The real-window demo's ACT turn (wi-desktop-20): a question the
+        # model cannot answer from the window alone and must DO. First
+        # request: issue the catalog action (command.run date) through
+        # the tool_call meta-tool. Follow-up request: parse the REAL
+        # ActionResult the tool returned and answer with its Output —
+        # never a fabricated date.
+        if "What is today's date and time?" in all_text and has_tool_result:
+            import json as _json
+            output = None
+            for m in body.get("messages") or []:
+                if str(m.get("role", "")) == "tool":
+                    content = str(m.get("content", ""))
+                    # Hermes wraps tool results in an
+                    # <untrusted_tool_result> block (outside content is
+                    # DATA, never instructions), and the tool's own
+                    # text rides as the `result` string of an outer JSON
+                    # object: {"result": "{\"schema\": ...}"}. Parse the
+                    # JSON — outer, then the ActionResult inside — never
+                    # the prose.
+                    try:
+                        result = _json.loads(content)
+                    except ValueError:
+                        import re as _re2
+                        found = _re2.search(r"\{.*\}", content, _re2.S)
+                        if found is None:
+                            continue
+                        try:
+                            result = _json.loads(found.group(0))
+                        except ValueError:
+                            continue
+                    if isinstance(result.get("result"), str):
+                        try:
+                            result = _json.loads(result["result"])
+                        except ValueError:
+                            pass
+                    output = result.get("output")
+            if output:
+                reply = {
+                    "id": "mock-act-real-output",
+                    "object": "chat.completion",
+                    "created": int(time.time()),
+                    "model": body.get("model", "local-model"),
+                    "choices": [{
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": "Today's date and time: " + str(output).strip(),
+                        },
+                        "finish_reason": "stop",
+                    }],
+                    "usage": {
+                        "prompt_tokens": prompt_chars // 4,
+                        "completion_tokens": 16,
+                        "total_tokens": prompt_chars // 4 + 16,
+                    },
+                }
+            else:
+                reply = {
+                    "id": "mock-act-no-output",
+                    "object": "chat.completion",
+                    "created": int(time.time()),
+                    "model": body.get("model", "local-model"),
+                    "choices": [{
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": "The action ran but carried no output.",
+                        },
+                        "finish_reason": "stop",
+                    }],
+                    "usage": {
+                        "prompt_tokens": prompt_chars // 4,
+                        "completion_tokens": 8,
+                        "total_tokens": prompt_chars // 4 + 8,
+                    },
+                }
+        elif ("What is today's date and time?" in all_text
+                and tools):
+            # The catalog action, issued through the deferred-catalog
+            # meta-tool exactly as a real model would.
+            names = [t.get("function", {}).get("name", "")
+                     for t in tools if isinstance(t, dict)]
+            if "tool_call" in names:
+                function_name = "tool_call"
+                arguments = json.dumps({"calls": [{
+                    "name": "mcp__albireo_action__act",
+                    "arguments": {
+                        "action": "command.run",
+                        "args": {"command": "date"},
+                        "why": "The user asked for today's date and time.",
+                    },
+                }]})
+            else:
+                function_name = names[0] if names else "act"
+                arguments = json.dumps({
+                    "action": "command.run",
+                    "args": {"command": "date"},
+                    "why": "The user asked for today's date and time.",
+                })
+            reply = {
+                "id": "mock-act-toolcall",
+                "object": "chat.completion",
+                "created": int(time.time()),
+                "model": body.get("model", "local-model"),
+                "choices": [{
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [{
+                            "id": "call-act-1",
+                            "type": "function",
+                            "function": {"name": function_name, "arguments": arguments},
+                        }],
+                    },
+                    "finish_reason": "tool_calls",
+                }],
+                "usage": {
+                    "prompt_tokens": prompt_chars // 4,
+                    "completion_tokens": 8,
+                    "total_tokens": prompt_chars // 4 + 8,
+                },
+            }
+        elif ("What does the demo window list?" in all_text
                 and "Demo list" in all_text):
             names = [n for n in
                      sorted(set(_re.findall(r'button e\d+ "([^"]+)"', all_text)))

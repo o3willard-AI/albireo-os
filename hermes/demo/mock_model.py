@@ -54,7 +54,39 @@ class Mock(BaseHTTPRequestHandler):
         tools = body.get("tools") or []
         has_tool_result = any(
             str(m.get("role", "")) == "tool" for m in body.get("messages") or [])
-        if tools and not has_tool_result:
+        # The real-window demo's reading turn (wi-desktop-19): the input
+        # IS the live wire -- the injected twin carrying the mapped
+        # window's own list. Answer it in text, directly, naming the real
+        # entries found in the input; no action is needed to read.
+        import re as _re
+        all_text = "\n".join(
+            str(m.get("content", "")) for m in body.get("messages") or [])
+        if ("What does the demo window list?" in all_text
+                and "Demo list" in all_text):
+            names = [n for n in
+                     sorted(set(_re.findall(r'button e\d+ "([^"]+)"', all_text)))
+                     if n][:8]
+            listing = ", ".join('"' + n + '"' for n in names)
+            reply = {
+                "id": "mock-real-window",
+                "object": "chat.completion",
+                "created": int(time.time()),
+                "model": body.get("model", "local-model"),
+                "choices": [{
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": "The GTK Demo window lists: " + listing + ".",
+                    },
+                    "finish_reason": "stop",
+                }],
+                "usage": {
+                    "prompt_tokens": prompt_chars // 4,
+                    "completion_tokens": 16,
+                    "total_tokens": prompt_chars // 4 + 16,
+                },
+            }
+        elif tools and not has_tool_result:
             # The scripted action: the first tool on the wire, called with a
             # free catalog action. The next request (carrying the tool
             # result) answers in text.

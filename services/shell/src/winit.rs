@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{cell::RefCell, rc::Rc};
 
 use smithay::{
     backend::{
@@ -11,11 +11,14 @@ use smithay::{
         winit::{self, WinitEvent},
     },
     output::{Mode, Output, PhysicalProperties, Subpixel},
-    reexports::calloop::EventLoop,
+    reexports::calloop::{
+        timer::{TimeoutAction, Timer},
+        EventLoop,
+    },
     utils::{Rectangle, Transform},
 };
 
-use crate::{ui, AlbireoShell, CalloopData};
+use crate::{state::FRAME_TICK, ui, AlbireoShell, CalloopData};
 
 // The shell's own surfaces render above client windows.
 smithay::render_elements! {
@@ -31,10 +34,14 @@ pub fn init_winit(
     let display_handle = &mut data.display_handle;
     let state = &mut data.state;
 
-    let (mut backend, winit) = winit::init()?;
+    let (backend, winit) = winit::init()?;
+    // The backend is shared by two event sources on this same loop: the winit
+    // events (which render) and the frame-cadence timer (which asks for the
+    // render). `Rc<RefCell<..>>` is enough — calloop runs both on one thread.
+    let backend = Rc::new(RefCell::new(backend));
 
     let mode = Mode {
-        size: backend.window_size(),
+        size: backend.borrow().window_size(),
         refresh: 60_000,
     };
 
@@ -58,15 +65,20 @@ pub fn init_winit(
 
     state.space.map_output(&output, (0, 0));
 
+    // The cadence addresses the output; the shell keeps it so `frame_tick`
+    // needs nothing from the backend.
+    state.output = Some(output.clone());
+
     let mut damage_tracker = OutputDamageTracker::from_output(&output);
 
     std::env::set_var("WAYLAND_DISPLAY", &state.socket_name);
 
+    let winit_backend = backend.clone();
     event_loop
         .handle()
         .insert_source(winit, move |event, _, data| {
-            let display = &mut data.display_handle;
             let state = &mut data.state;
+            let backend = &mut *winit_backend.borrow_mut();
 
             match event {
                 WinitEvent::Resized { size, .. } => {
@@ -83,6 +95,11 @@ pub fn init_winit(
                     state.publish_scene();
                 }
                 WinitEvent::Input(event) => state.process_input_event(event),
+                // Rendering only. The frame cadence (frame callbacks, the
+                // scene publish, the client flush) runs on the timer below, so
+                // an occluded window — which winit sends no `Redraw` for —
+                // cannot starve the clients or freeze the published scene
+                // (wi-desktop-17).
                 WinitEvent::Redraw => {
                     let size = backend.window_size();
                     let damage = Rectangle::from_size(size);
@@ -151,33 +168,27 @@ pub fn init_winit(
                         .unwrap();
                     }
                     backend.submit(Some(&[damage])).unwrap();
-
-                    // The scene is republished every redraw; the
-                    // publisher change-detects, so an unchanged scene
-                    // costs one string compare.
-                    state.publish_scene();
-
-                    state.space.elements().for_each(|window| {
-                        window.send_frame(
-                            &output,
-                            state.start_time.elapsed(),
-                            Some(Duration::ZERO),
-                            |_, _| Some(output.clone()),
-                        )
-                    });
-
-                    state.space.refresh();
-                    state.popups.cleanup();
-                    let _ = display.flush_clients();
-
-                    // Ask for redraw to schedule new frame.
-                    backend.window().request_redraw();
                 }
                 WinitEvent::CloseRequested => {
                     state.loop_signal.stop();
                 }
                 _ => (),
             };
+        })?;
+
+    // The frame cadence (wi-desktop-17). A periodic timer, independent of
+    // whether winit is sending `Redraw`, so the shell keeps its clients alive
+    // and its scene fresh even when its own window is occluded. The tick
+    // requests a repaint as well: pixels are produced by `Redraw`, and a
+    // visible shell renders at this cadence.
+    let timer_backend = backend.clone();
+    event_loop
+        .handle()
+        .insert_source(Timer::from_duration(FRAME_TICK), move |_, _, data| {
+            data.state.frame_tick();
+            timer_backend.borrow().window().request_redraw();
+            // Re-arm: the cadence is periodic.
+            TimeoutAction::ToDuration(FRAME_TICK)
         })?;
 
     Ok(())

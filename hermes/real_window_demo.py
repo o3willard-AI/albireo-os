@@ -26,19 +26,49 @@ envelope's twin carries the app's real content ("Demo list"), then
 runs the turn. A first empty read is a warm-up fact, never the
 verdict.
 
+**The request assertions read the REAL request, not the mock's log.**
+Every model request — mock or real — crosses the BRIDGE
+(`hermes/gateway_bridge.py`), so the bridge log
+(`ALBIREO_BRIDGE_LOG`) is the one wire record of what the model was
+actually shown (wi-desktop-19 first asserted against the MOCK's log,
+`model-requests.jsonl`, which a real model bypasses entirely — its
+request goes to the gateway/OpenRouter and the mock log stays empty;
+the gate-3 false-fail of that run). The bridge now logs the full
+request body, messages included; the driver's
+`first_request_carrying` takes the FIRST entry carrying the turn's
+question — trailing housekeeping calls replay the question without
+the twin.
+
+**The act turn (wi-desktop-20).** After the read turn, a second turn
+asks "What is today's date and time?" — answerable only by DOING:
+the model calls the `act` tool (`command.run` date), the action
+service decides + logs before acting, the executor runs the command
+CONFINED (a transient systemd unit, root, with the full
+confinement.md §4 property set — this box boots it via sudo), and the
+action's real `Output` (the actual `date`) flows back through the
+tool result into the reply.
+
 **The model.** Honesty first: the box's OpenRouter key was probed in
-wi-desktop-12 and does not authenticate (401 "Missing Authentication
-header"), and no local model answers on this network — so the driver
-boots the MOCK model (hermes/demo/mock_model.py) behind the real
-gateway. The mock's "brain" is canned, but its input is the REAL wire:
-the model log (`ALBIREO_MOCK_LOG`) shows exactly what a real provider
-would receive — the injected twin carrying the live window's
-`rect`/`app_id` and its `Demo list` buttons — and the mock's
-demo-list mode answers by naming the real entries it finds in that
-input. The reply is honestly labelled as mock in the RUNLOG; the wire
-proof is real either way. A real model is one registry alias away:
-point the scratch config's `model.default` at a live alias and the
-same driver runs it unchanged.
+wi-desktop-12 and re-probed now — 401, it does not authenticate — and
+no local model answers on this network, so the driver boots the MOCK
+model (hermes/demo/mock_model.py) behind the real gateway. The
+mock's "brain" is canned, but its input is the REAL wire (the bridge
+log), and its modes mirror what a real model would do: the read turn
+answers naming the real entries it finds in its input; the act turn
+issues the same catalog action and — on the follow-up — parses the
+REAL `Output` the tool returned, never fabricating the executor's
+result. The reply is honestly labelled as mock in the RUNLOG; the
+wire proof is real either way. A real model is one registry alias
+away: point the scratch config's `model.default` at a live alias and
+the same driver runs it unchanged.
+
+**The executor needs the demo user's home.** The executor derives the
+DMZ root from the request's user (`/home/<user>/Documents`) and adds
+`InaccessiblePaths=<that root>`; if the home does not exist, systemd
+fails the whole unit with `exit-code/status=226/NAMESPACE` — every
+action dies. The driver therefore creates `/home/<USER>/Documents`
+(the box stands in for the user's desktop) before booting the
+executor.
 
 Outputs: <demo>/REAL-WINDOW-RUNLOG.md (committed proof) and PASS/FAIL
 verdicts per gate. Requires: the built binaries (shell, twin with
@@ -106,6 +136,12 @@ def sh(command, **kwargs) -> subprocess.CompletedProcess:
                           capture_output=True, text=True, **kwargs)
 
 
+def sudo_sh(command: list) -> subprocess.CompletedProcess:
+    """Root for the one thing that needs it (the executor's scopes)."""
+    return subprocess.run(["sudo", "-n", *command],
+                          capture_output=True, text=True)
+
+
 def sweep_stale_for(scratch: Path) -> int:
     probe = subprocess.run(["pgrep", "-f", str(scratch)],
                            capture_output=True, text=True)
@@ -157,6 +193,40 @@ def hermes_command(extra: list) -> list:
     return ["bash", RUN_IN_ENV, str(HERMES_BIN), *extra]
 
 
+def message_text(entry: dict) -> str:
+    """One log entry's messages, concatenated — the wire record of what
+    the model was shown."""
+    return "\n".join(
+        str(m.get("content", "")) for m in entry.get("messages") or [])
+
+
+def first_request_carrying(entries: list, needle: str) -> dict | None:
+    """The FIRST log entry whose messages carry the needle — the turn's
+    own request. Trailing housekeeping calls replay the question
+    without the twin; the FIRST match is the real request, the LAST is
+    the trap (the wi-desktop-19 gate-3 false-fail)."""
+    for entry in entries:
+        if needle in message_text(entry):
+            return entry
+    return None
+
+
+def twin_carries_window(text: str, app_id: str) -> tuple[bool, str]:
+    """Whether a request's text carries the live window in its injected
+    twin: the twin block, the scene rect, the app_id, and the window's
+    own content. Returns (carried, detail)."""
+    buttons = sorted(set(re.findall(r'button e\d+ "([^"]+)"', text)))
+    carried = (
+        "<twin snapshot" in text
+        and app_id in text
+        and "rect=" in text
+        and buttons != []
+    )
+    return carried, f"twin block: {'<twin snapshot' in text}; " \
+        f"app_id={app_id} in twin: {app_id in text}; " \
+        f"buttons in the twin: {buttons[:6]}"
+
+
 def read_jsonl(path: Path) -> list:
     if not path.exists():
         return []
@@ -169,7 +239,8 @@ def main() -> int:
     (DEMO / "REAL-WINDOW-RUNLOG.md").unlink(missing_ok=True)
     scene_file = DEMO / "scene.json"
     for stale in ("model-requests.jsonl", "plugin.jsonl", "bridge.jsonl",
-                  "action-log.jsonl", "scene.json"):
+                  "action-log.jsonl", "mcp.jsonl", "marked.jsonl",
+                  "scene.json"):
         (DEMO / stale).unlink(missing_ok=True)
 
     procs: dict[str, subprocess.Popen] = {}
@@ -262,8 +333,34 @@ def main() -> int:
             stdout=subprocess.DEVNULL, stderr=open(DEMO / "bridge.err", "w"))
         procs["bridge"] = bridge
 
+        # The executor (the confined runner, wi-desktop-20): it must
+        # run as root — creating system scopes is the one thing root is
+        # for — so this box boots it via sudo, with the demo user's
+        # Documents existing first (the executor derives
+        # InaccessiblePaths from the request's user; a missing home
+        # kills every unit with status=226/NAMESPACE).
+        sudo_sh(["mkdir", "-p", f"/home/{USER}/Documents"])
+        exec_bin = DEMO / "executor"
+        build = sh("go build -o %s ." % exec_bin,
+                   cwd=REPO / "services" / "executor")
+        assert build.returncode == 0, build.stderr
+        exec_sock = DEMO / "exec.sock"
+        executor = subprocess.Popen(
+            ["sudo", "-n", str(exec_bin), "-socket", str(exec_sock),
+             "-action-uids", str(os.getuid()),
+             "-account-uid", str(os.getuid()),
+             "-marks", str(DEMO / "marked.jsonl")],
+            stdout=subprocess.DEVNULL, stderr=open(DEMO / "exec.err", "w"))
+        procs["executor"] = executor
+        wait_socket(exec_sock)
+        # The socket is root-owned: open it to the action service's
+        # account (the peer-credential check still gates WHO may
+        # submit — the mode only lets the connection happen).
+        sudo_sh(["chmod", "666", str(exec_sock)])
+
         # The action service (the act tool's target) with the twin
-        # stream as its screen source — the same live socket.
+        # stream as its screen source — the same live socket — and the
+        # executor wired in (the act chain's last hop).
         action_bin = DEMO / "action"
         build = sh("go build -o %s ." % action_bin,
                    cwd=REPO / "services" / "action")
@@ -273,6 +370,7 @@ def main() -> int:
             [str(action_bin), "-socket", str(action_sock),
              "-log", str(DEMO / "action-log.jsonl"),
              "-twin-stream", str(twin_sock),
+             "-executor-socket", str(exec_sock),
              "-hermes-uids", str(os.getuid()),
              "-desktop-uids", str(os.getuid())],
             stdout=subprocess.DEVNULL, stderr=open(DEMO / "action.err", "w"))
@@ -300,7 +398,7 @@ mcp_servers:
     args: ["{REPO / 'hermes' / 'mcp_action.py'}"]
     env:
       ALBIREO_ACTION_SOCKET: "{action_sock}"
-      ALBIREO_TURN_CONTEXT: "{DEMO / 'turn-context.json'}"
+      ALBIREO_TURN_CONTEXT: "{DEMO / 'adapter' / 'turn-context.json'}"
       ALBIREO_MCP_LOG: "{DEMO / 'mcp.jsonl'}"
 """
         (HERMES_HOME / "config.yaml").write_text(config, encoding="utf-8")
@@ -406,54 +504,92 @@ mcp_servers:
             f"question: {question!r}\nstatus={run.get('status')}\n"
             f"reply: {reply[:400]}")
 
-        # ── The wire gates.
-        requests = read_jsonl(DEMO / "model-requests.jsonl")
-        # The FIRST request carrying the question is the turn's own
-        # request (the mock answered it); trailing housekeeping calls
-        # replay the question without the twin — judge the first, not
-        # the last.
-        turn_request = None
-        for entry in requests:
-            text = "\n".join(str(m.get("content", ""))
-                             for m in entry.get("messages") or [])
-            if question in text:
-                turn_request = entry
-                break
-        if turn_request is None:
-            gates.append(("gate 3: the turn reached the model carrying the twin", False,
-                         "no model request carries the question"))
+        # ── The read gates — judged on the REAL request (the bridge
+        # log: the one hop every model request crosses, mock or real),
+        # not the mock's log (a real model bypasses it).
+        bridge_entries = read_jsonl(DEMO / "bridge.jsonl")
+        read_request = first_request_carrying(bridge_entries, question)
+        if read_request is None:
+            gates.append(("read gate: the turn reached the model (bridge)", False,
+                         "no bridge entry carries the question"))
         else:
-            text = "\n".join(str(m.get("content", ""))
-                            for m in turn_request.get("messages") or [])
-            carried = (
-                "Demo list" in text
-                and APP_ID in text
-                and "rect=" in text
-                and "<twin snapshot" in text
-            )
-            buttons = re.findall(r'button e\d+ "([^"]+)"', text)
+            text = message_text(read_request)
+            carried, detail = twin_carries_window(text, APP_ID)
+            carried = carried and "Demo list" in text
             gates.append((
-                "gate 3: the injected twin carries the real window "
-                "(rect/app_id AND Demo list content)",
+                "read gate: the REAL request (bridge) carried the twin "
+                "with the live window",
                 carried,
-                f"twin block present: {'<twin snapshot' in text}; "
-                f"app_id={APP_ID} in twin: {APP_ID in text}; "
-                f"Demo list in twin: {'Demo list' in text}; "
-                f"buttons found in the twin: {sorted(set(buttons))[:6]}"))
-
-        if turn_request is not None:
-            text = "\n".join(str(m.get("content", ""))
-                             for m in turn_request.get("messages") or [])
-            names = sorted(set(re.findall(r'button e\d+ "([^"]+)"', text)))
-            names = [n for n in names if n][:8]
+                detail + f"; Demo list in twin: {'Demo list' in text}"))
+            names = [n for n in
+                     sorted(set(re.findall(r'button e\d+ "([^"]+)"', text)))
+                     if n][:8]
             hits = [n for n in names if n.lower() in reply.lower()]
-            mock_brain = "mock"  # honest label: the model behind the gateway
             gates.append((
-                f"gate 4: the ({mock_brain}) model's reply names real entries "
+                "read gate: the (mock) model's reply names real entries "
                 "from the LIVE window's list",
                 bool(hits),
-                f"reply names {hits} — entries parsed from the model's own "
-                "input (the injected twin), mock brain, real content"))
+                f"reply names {hits} — parsed from the bridge-request "
+                "twin, mock brain, real content"))
+
+        # ── The act turn (wi-desktop-20): a question the model must DO.
+        act_question = "What is today's date and time?"
+        run = adapter.turn("c-7", act_question, settle_timeout=300.0, poll_s=2.0)
+        act_reply = adapter_mod.text_of(run)
+        log("the act turn ran",
+            f"question: {act_question!r}\nstatus={run.get('status')}\n"
+            f"reply: {act_reply[:400]}")
+
+        # The act chain, from the wires:
+        mcp_entries = read_jsonl(DEMO / "mcp.jsonl")
+        action_requests = [e for e in mcp_entries
+                          if e.get("event") == "action-request"]
+        action_results = [e for e in mcp_entries
+                         if e.get("event") == "action-result"]
+        action_log = read_jsonl(DEMO / "action-log.jsonl")
+
+        # (a) the model's act call became a schema-1 action request
+        if not action_requests:
+            gates.append(("act gate: the act tool issued a catalog action", False,
+                          "no action-request in the mcp log"))
+        else:
+            sent = action_requests[0]["request"]
+            gates.append((
+                "act gate: the model's act call became a schema-1 action "
+                "request (command.run)",
+                sent["action"] == "command.run",
+                f"mcp log: action={sent['action']}, args={sent.get('args')}"))
+
+        # (b) the action service decided + logged BEFORE acting
+        pre = [e for e in action_log if e.get("result") == "starting"]
+        done = [e for e in action_log if e.get("result") == "done"]
+        gates.append((
+            "act gate: the action service logged the reason BEFORE acting "
+            "(log-before-act)",
+            bool(pre) and bool(done) and pre[0].get("id") < done[0].get("id"),
+            f"pre-entry: {pre[0].get('id') if pre else None} "
+            f"permission={pre[0].get('permission') if pre else None} "
+            f"reason={(pre[0].get('impetus') or {}).get('why', '')[:60] if pre else None!r}; "
+            f"done-entry: {done[0].get('id') if done else None}"))
+
+        # (c) the executor ran the command confined — the REAL output
+        real_output = (action_results[0]["result"].get("output", "")
+                        if action_results else "")
+        today = subprocess.run(["date"], capture_output=True, text=True).stdout.strip()
+        gates.append((
+            "act gate: the executor ran the command confined (a transient "
+            "systemd unit) and its Output is the REAL date",
+            bool(real_output) and today[:10] in real_output
+            and "Running as unit: albireo-action-" in real_output,
+            f"executor output: {real_output[:120]!r}; the box's own date "
+            f"today: {today[:16]!r}"))
+
+        # (d) the reply reflects the real output (parsed, never fabricated)
+        gates.append((
+            "act gate: the (mock) model's reply carries the executor's "
+            "REAL Output",
+            today[:10] in act_reply,
+            f"reply: {act_reply[:120]!r} — parsed from the tool result"))
 
         verdict = all(ok for _, ok, _ in gates)
         log("VERDICT", "\n".join(
@@ -470,6 +606,8 @@ mcp_servers:
             except subprocess.TimeoutExpired:
                 proc.kill()
         sweep_stale_for(HERMES_HOME)
+        # The executor runs as root: sweep it with root's hand too.
+        sudo_sh(["pkill", "-f", f"sudo.*{DEMO / 'executor'}"])
 
 
 if __name__ == "__main__":

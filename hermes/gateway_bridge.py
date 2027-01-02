@@ -106,12 +106,18 @@ class Bridge(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length) or b"{}")
         tools = body.get("tools")
+        # The full request body is logged (messages included): the
+        # bridge is the ONE hop every model request crosses — mock or
+        # real — so this log is the wire record of what the model was
+        # actually shown (the injected twin, the action call), the
+        # judgment source wi-desktop-19/20 drivers assert against.
         _log({
             "event": "request",
             "model": body.get("model"),
             "message_count": len(body.get("messages") or []),
             "tools": tools if isinstance(tools, list) else None,
             "stream": body.get("stream"),
+            "messages": body.get("messages") or [],
         })
         stream = bool(body.get("stream"))
         answer = ask_gateway(body)

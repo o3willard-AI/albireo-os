@@ -18,6 +18,8 @@ use smithay::wayland::selection::data_device::{
 use smithay::wayland::selection::SelectionHandler;
 use smithay::{delegate_data_device, delegate_output, delegate_seat};
 
+mod gtk_protocols;
+
 impl SeatHandler for AlbireoShell {
     type KeyboardFocus = WlSurface;
     type PointerFocus = WlSurface;

@@ -23,7 +23,7 @@
 use std::collections::BTreeMap;
 
 use crate::apps::AppRegistry;
-use crate::setups::{plan_start, Rect, Setup, Setups, WindowSnapshot};
+use crate::setups::{plan_start, Rect, Setup, WindowSnapshot};
 
 /// The action names the shell answers to.
 pub const OPEN: &str = "window.open";
@@ -554,7 +554,7 @@ pub fn registry_command(registry: &AppRegistry, app_id: &str) -> Result<String, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::setups::{Placements, SetupApp};
+    use crate::setups::{Placements, SetupApp, Setups};
 
     fn args(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         pairs

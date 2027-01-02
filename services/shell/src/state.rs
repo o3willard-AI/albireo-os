@@ -14,11 +14,14 @@ use smithay::{
     utils::{Logical, Point},
     wayland::{
         compositor::{CompositorClientState, CompositorState},
+        fractional_scale::FractionalScaleManagerState,
         output::OutputManagerState,
         selection::data_device::DataDeviceState,
         shell::xdg::XdgShellState,
         shm::ShmState,
         socket::ListeningSocketSource,
+        viewporter::ViewporterState,
+        xdg_activation::XdgActivationState,
     },
 };
 
@@ -54,6 +57,14 @@ pub struct AlbireoShell {
     pub seat_state: SeatState<AlbireoShell>,
     pub data_device_state: DataDeviceState,
     pub popups: PopupManager,
+
+    // The GTK4-required protocols (wi-desktop-15): wp_viewporter is
+    // hard-required by GTK4's Wayland backend; fractional-scale-v1 and
+    // xdg-activation-v1 it wants next. Each is added because a real
+    // client required it — see docs/shell-bring-up.md.
+    pub viewporter_state: ViewporterState,
+    pub fractional_scale_state: FractionalScaleManagerState,
+    pub xdg_activation_state: XdgActivationState,
 
     pub seat: Seat<Self>,
 
@@ -103,6 +114,11 @@ impl AlbireoShell {
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let popups = PopupManager::default();
 
+        // The GTK4-required protocols (wi-desktop-15).
+        let viewporter_state = ViewporterState::new::<Self>(&dh);
+        let fractional_scale_state = FractionalScaleManagerState::new::<Self>(&dh);
+        let xdg_activation_state = XdgActivationState::new::<Self>(&dh);
+
         // A seat is a group of keyboards, pointer and touch devices.
         // A seat typically has a pointer and maintains a keyboard focus and a pointer focus.
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "winit");
@@ -143,6 +159,9 @@ impl AlbireoShell {
             seat_state,
             data_device_state,
             popups,
+            viewporter_state,
+            fractional_scale_state,
+            xdg_activation_state,
             seat,
 
             toplevels: std::collections::HashMap::new(),
@@ -620,4 +639,25 @@ pub fn window_metadata(
             None => (String::new(), String::new()),
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// wi-desktop-15: the GTK4-required protocols are registered as
+    /// shell states at startup — wp_viewporter (hard-required by GTK4's
+    /// Wayland backend), fractional-scale-v1, xdg-activation-v1. The
+    /// unit suite cannot see what a real client binds; the live proof
+    /// (a GTK4 toplevel mapping) is in docs/shell-bring-up.md.
+    #[test]
+    fn the_shell_registers_the_gtk4_protocol_states() {
+        let mut event_loop =
+            smithay::reexports::calloop::EventLoop::<crate::CalloopData>::try_new().unwrap();
+        let display = Display::<AlbireoShell>::new().unwrap();
+        let state = AlbireoShell::new(&mut event_loop, display, (1024, 768), None);
+        let _ = &state.viewporter_state;
+        let _ = &state.fractional_scale_state;
+        let _ = &state.xdg_activation_state;
+    }
 }

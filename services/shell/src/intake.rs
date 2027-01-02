@@ -59,6 +59,10 @@ pub struct Incoming {
 /// keeps `sender` alive for as long as it wants to accept requests.
 pub struct Intake {
     pub channel: Channel<Incoming>,
+    /// The bound socket's path. The bin itself never re-reads it (the
+    /// channel is the live surface); the record is kept for operators and
+    /// asserted by the tests.
+    #[allow(dead_code)]
     pub socket: PathBuf,
 }
 

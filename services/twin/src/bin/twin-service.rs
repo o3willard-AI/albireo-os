@@ -244,12 +244,20 @@ fn receive_mode(args: &[String]) {
     }
 }
 
-/// `--live --stream PATH [--poll-interval SECS]` — the §3 Twin →
-/// Hermes channel fed by the **live** AT-SPI source: attach to the
-/// real accessibility session, poll it every interval (default 2s,
-/// clamped to ≥ 1s), and push each poll's events through the same
-/// gated channel the simulator mode uses — so a subscriber connecting
-/// at any moment gets the current snapshot first, then live deltas.
+/// `--live --stream PATH [--scene-file PATH] [--poll-interval SECS]`
+/// — the §3 Twin → Hermes channel fed by the **live** AT-SPI source:
+/// attach to the real accessibility session, poll it every interval
+/// (default 2s, clamped to ≥ 1s), and push each poll's events through
+/// the same gated channel the simulator mode uses — so a subscriber
+/// connecting at any moment gets the current snapshot first, then
+/// live deltas.
+///
+/// `--scene-file PATH` (wi-desktop-18) merges the compositor's scene
+/// into the stream: every poll also reads + parses the scene record
+/// and applies it after the a11y events — the same order `--watch`
+/// uses — so the streamed twin is the merged record (the scene's
+/// rect/stacking/focused/`app_id` bound to the a11y content), scoped
+/// per chat exactly as before. Without it the stream stays a11y-only.
 fn live_stream_mode(args: &[String]) {
     let path = match args.iter().position(|a| a == "--stream") {
         Some(i) => args.get(i + 1).cloned().unwrap_or_else(|| {
@@ -265,6 +273,11 @@ fn live_stream_mode(args: &[String]) {
         .and_then(|v| v.parse::<f64>().ok())
         .unwrap_or(2.0)
         .max(1.0);
+    let scene_file = args
+        .iter()
+        .position(|a| a == "--scene-file")
+        .and_then(|i| args.get(i + 1))
+        .cloned();
 
     #[cfg(feature = "live")]
     {
@@ -279,15 +292,48 @@ fn live_stream_mode(args: &[String]) {
             }
         };
         let (tx, rx) = mpsc::channel();
+        // The compositor scene rides a second channel: applied every
+        // poll inside the stream server, after the a11y events — the
+        // merged twin, not a11y-only (wi-desktop-18).
+        let (scene_tx, scene_rx) = mpsc::channel::<twin::service::scene::SceneRecord>();
+        let scene_batches = if scene_file.is_some() {
+            Some(scene_rx)
+        } else {
+            None
+        };
         let server = std::thread::spawn(move || {
-            if let Err(e) = twin::service::stream::serve_gated(std::path::Path::new(&path), rx) {
+            if let Err(e) = twin::service::stream::serve_gated_with_scene(
+                std::path::Path::new(&path),
+                rx,
+                scene_batches,
+            ) {
                 eprintln!("twin-service: stream failed: {e}");
                 std::process::exit(1);
             }
         });
-        eprintln!("twin-service: live source → stream, polling every {interval}s");
+        eprintln!(
+            "twin-service: live source → stream, polling every {interval}s{}",
+            if scene_file.is_some() {
+                " (+ scene merge)"
+            } else {
+                ""
+            }
+        );
         loop {
             std::thread::sleep(Duration::from_secs_f64(interval));
+            // The geometry source: the compositor's scene record —
+            // read + parsed fresh every poll, exactly as --watch does;
+            // a bad read or parse skips this poll (the previous
+            // geometry stands) and is never a guess.
+            if let Some(scene_path) = &scene_file {
+                if let Ok(text) = std::fs::read_to_string(scene_path) {
+                    if !text.is_empty() {
+                        if let Ok(record) = twin::service::scene::SceneRecord::parse(&text) {
+                            let _ = scene_tx.send(record);
+                        }
+                    }
+                }
+            }
             match sources.poll() {
                 Ok(events) => {
                     if tx.send(events).is_err() {
@@ -306,6 +352,7 @@ fn live_stream_mode(args: &[String]) {
     {
         let _ = path;
         let _ = interval;
+        let _ = scene_file;
         eprintln!("twin-service: --live needs `cargo build --features live`");
         std::process::exit(2);
     }
